@@ -16,6 +16,7 @@ struct MainWindowView: View {
     @AppStorage("pharos.showInspector") private var showInspector: Bool = true
     @State private var selection: SidebarItem?
     @State private var dismissedUpdateVersion: String? = nil
+    @State private var showNotificationCenter = false
     /// Entry point from the menu-bar popover (e.g. "Disk Cleanup").
     private let initialSelection: SidebarItem?
 
@@ -47,78 +48,111 @@ struct MainWindowView: View {
             let isWideScreen = proxy.size.width >= 1180
             let isInspectorVisible = isWideScreen && showInspector
 
-            HStack(alignment: .top, spacing: 0) {
-                // 1. Floating Sidebar Island (圆角矩形悬浮浮岛，内置交通灯)
-                sidebarIsland(isWideScreen: isWideScreen)
-                    .frame(width: 236)
-                    .frame(maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.black.opacity(0.045))
-                            .offset(y: 1.5)
-                    )
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(PharosColor.surface)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
-                    )
-                    .padding(.trailing, 14) // 14pt 导航与中间区隔离带
-
-                // 2. Detail Canvas (Fluid Flex) with non-intrusive floating morphing pill overlay
-                detailView
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay(alignment: .top) {
-                        FloatingNotificationPillOverlay(
-                            selection: $selection,
-                            dismissedUpdateVersion: $dismissedUpdateVersion
+            ZStack(alignment: .topLeading) {
+                HStack(alignment: .top, spacing: 0) {
+                    // 1. Floating Sidebar Island (圆角矩形悬浮浮岛，内置交通灯)
+                    sidebarIsland(isWideScreen: isWideScreen)
+                        .frame(width: 236)
+                        .frame(maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.black.opacity(0.045))
+                                .offset(y: 1.5)
                         )
-                        .padding(.trailing, !isInspectorVisible ? 68 : 0)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        if !isInspectorVisible {
-                            HStack(spacing: 8) {
-                                NotificationBellButton(style: .sidebarCircle) { item in
-                                    withAnimation(.easeInOut(duration: 0.2)) {
-                                        selection = item
-                                    }
-                                }
-                                if isWideScreen && !showInspector {
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.22)) {
-                                            showInspector = true
-                                        }
-                                    } label: {
-                                        Image(systemName: "sidebar.trailing")
-                                            .font(.system(size: 11, weight: .medium))
-                                            .foregroundStyle(PharosColor.textSecondary)
-                                            .frame(width: 32, height: 32)
-                                            .background(Circle().fill(PharosColor.surface))
-                                            .overlay(Circle().strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help(l10n.toggleInspector)
-                                }
-                            }
-                            .padding(14)
-                            .transition(.opacity)
-                        }
-                    }
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(PharosColor.surface)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
+                        )
+                        .padding(.trailing, 14) // 14pt 导航与中间区隔离带
 
-                // 3. Floating Bento Context Rail (260pt，三维安全隔离区)
-                if isInspectorVisible {
-                    PharosInspectorIsland(selection: selection) {
-                        withAnimation(.easeInOut(duration: 0.22)) {
-                            showInspector = false
+                    // 2. Detail Canvas (Fluid Flex) with non-intrusive bottom-center floating morphing pill
+                    detailView
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .bottom) {
+                            FloatingNotificationPillOverlay(
+                                selection: $selection,
+                                dismissedUpdateVersion: $dismissedUpdateVersion
+                            )
                         }
+                        .overlay(alignment: .topTrailing) {
+                            if isWideScreen && !showInspector {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.22)) {
+                                        showInspector = true
+                                    }
+                                } label: {
+                                    Image(systemName: "sidebar.trailing")
+                                        .font(.system(size: 11, weight: .medium))
+                                        .foregroundStyle(PharosColor.textSecondary)
+                                        .frame(width: 28, height: 28)
+                                        .background(Circle().fill(PharosColor.surface))
+                                        .overlay(Circle().strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
+                                }
+                                .buttonStyle(.plain)
+                                .help(l10n.toggleInspector)
+                                .padding(14)
+                                .transition(.opacity)
+                            }
+                        }
+
+                    // 3. Floating Bento Context Rail (260pt，三维安全隔离区)
+                    if isInspectorVisible {
+                        PharosInspectorIsland(selection: selection) {
+                            withAnimation(.easeInOut(duration: 0.22)) {
+                                showInspector = false
+                            }
+                        }
+                        .padding(.leading, 16) // 16pt 中间与右卡片安全区 (Center-to-Right Safe Gutter)
+                        .transition(.opacity)
                     }
-                    .padding(.leading, 16) // 16pt 中间与右卡片安全区 (Center-to-Right Safe Gutter)
-                    .transition(.opacity)
+                }
+
+                // 4. Bento Floating Notification Center Drawer (no arrowed popover; glides out next to sidebar header)
+                if showNotificationCenter {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showNotificationCenter = false
+                            }
+                        }
+
+                    BentoNotificationCenterDrawer(
+                        onSelectTarget: { item in
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showNotificationCenter = false
+                                selection = item
+                            }
+                        },
+                        onOpenSettings: {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showNotificationCenter = false
+                                selection = .settings
+                            }
+                        },
+                        onClose: {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                showNotificationCenter = false
+                            }
+                        }
+                    )
+                    .padding(.leading, 250)
+                    .padding(.top, 4)
+                    .transition(
+                        .asymmetric(
+                            insertion: .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity),
+                            removal: .scale(scale: 0.96, anchor: .topLeading).combined(with: .opacity)
+                        )
+                    )
+                    .zIndex(20)
                 }
             }
+            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: showNotificationCenter)
             .padding(10)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
@@ -150,6 +184,11 @@ struct MainWindowView: View {
                 TunableFrostedHeader(transparency: trafficLightGlassTransparency)
                     .frame(height: 40)
                     .allowsHitTesting(false)
+            }
+            .overlay(alignment: .topTrailing) {
+                SidebarNotificationBellPill(isPresented: $showNotificationCenter)
+                    .padding(.top, 9)
+                    .padding(.trailing, 10)
             }
 
             sidebarBottomIsland(isWideScreen: isWideScreen)

@@ -7,6 +7,7 @@ struct BatteryControlView: View {
     var showsTitle: Bool = true
     @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var l10n = L10n.shared
+    @State private var scrubbingLimit: Int? = nil
 
     var body: some View {
         PharosPage {
@@ -280,30 +281,31 @@ struct BatteryControlView: View {
                     Label(l10n.batteryChargeLimit, systemImage: "slider.horizontal.3")
                         .font(PharosFont.rowLabel)
                     Spacer()
-                    Text("\(battery.targetLimit)%")
+                    Text("\(scrubbingLimit ?? battery.targetLimit)%")
                         .font(PharosFont.metricValue)
                         .foregroundStyle(PharosColor.accent)
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.12), value: scrubbingLimit ?? battery.targetLimit)
                 }
 
-                // Limit Slider
+                // Mechanical Tactile Precision Ruler
                 VStack(spacing: PharosSpacing.xs) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(battery.targetLimit) },
-                            set: { battery.targetLimit = Int($0) }
-                        ),
-                        in: 50...100,
-                        step: 1
+                    MechanicalRulerSlider(
+                        value: $battery.targetLimit,
+                        range: 50...100,
+                        majorStep: 10,
+                        midStep: 5,
+                        recommendedValue: 80,
+                        unit: "%",
+                        accentColor: PharosColor.accent,
+                        isDisabled: battery.helper != .ready || battery.busy,
+                        onScrubChange: { scrubbingLimit = $0 }
                     )
-                    .disabled(battery.helper != .ready || battery.busy)
 
-                    HStack {
-                        Text("50%").font(PharosFont.caption).foregroundStyle(PharosColor.textTertiary)
-                        Spacer()
-                        Text(l10n.batteryLimit80Tahoe).font(PharosFont.caption).foregroundStyle(PharosColor.textSecondary)
-                        Spacer()
-                        Text("100%").font(PharosFont.caption).foregroundStyle(PharosColor.textTertiary)
-                    }
+                    Text(l10n.batteryLimit80Tahoe)
+                        .font(PharosFont.caption)
+                        .foregroundStyle(PharosColor.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 // Quick preset pills

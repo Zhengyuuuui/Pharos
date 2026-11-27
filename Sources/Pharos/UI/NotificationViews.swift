@@ -1,57 +1,6 @@
 import SwiftUI
 import PharosCore
 
-// MARK: - Linear Sweep Border Animation
-
-/// Sweeps a luminous gradient stroke along a pill perimeter on appearance, then settles into a crisp hairline.
-private struct LinearSweepBorder: ViewModifier {
-    let tint: Color
-    let cornerRadius: CGFloat
-    var lineWidth: CGFloat = 1.25
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var sweepProgress: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .overlay {
-                ZStack {
-                    shape.strokeBorder(tint.opacity(0.32), lineWidth: 0.75)
-
-                    if !reduceMotion, sweepProgress > 0, sweepProgress < 1 {
-                        let tail = max(0, sweepProgress - 0.34)
-                        shape
-                            .trim(from: tail, to: sweepProgress)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [tint.opacity(0.05), tint.opacity(0.95), .white.opacity(0.7)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                ),
-                                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-                            )
-                            .opacity(Double(1.0 - sweepProgress * 0.65))
-                    }
-                }
-                .allowsHitTesting(false)
-            }
-            .onAppear {
-                guard !reduceMotion else { return }
-                sweepProgress = 0
-                withAnimation(.easeInOut(duration: 0.90)) {
-                    sweepProgress = 1.0
-                }
-            }
-    }
-}
-
-private extension View {
-    func linearSweepBorder(tint: Color, cornerRadius: CGFloat, lineWidth: CGFloat = 1.25) -> some View {
-        modifier(LinearSweepBorder(tint: tint, cornerRadius: cornerRadius, lineWidth: lineWidth))
-    }
-}
-
 // MARK: - Unified Floating Pill Model
 
 struct FloatingPillItem: Identifiable {
@@ -60,14 +9,182 @@ struct FloatingPillItem: Identifiable {
     let title: String
     let subtitle: String
     let tint: Color
-    let actionLabel: String
-    let onAction: () -> Void
+    let actionLabel: String?
+    let autoDismissSeconds: Double?
+    let onAction: (() -> Void)?
     let onDismiss: () -> Void
 }
 
-// MARK: - Main Window Floating Morphing Pill Overlay
+// MARK: - Morphing Line-to-Pill Toast
 
-/// Non-intrusive top-centered floating pill stack over `detailView` (zero layout shift).
+/// Starts as a compact glowing horizontal stem, morphs smoothly into a frosted glass pill,
+/// and anchors a razor-thin 1.5pt linear gradient strip along its bottom edge.
+private struct MorphingLineToastCard: View {
+    let item: FloatingPillItem
+    let extraCount: Int
+    let onExpandStack: (() -> Void)?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isExpanded = false
+    @State private var barProgress: CGFloat = 0
+
+    private let cornerRadius: CGFloat = 15
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
+        ZStack {
+            if !isExpanded && !reduceMotion {
+                // Phase 1: Pure horizontal luminous line stem before morphing open
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [item.tint.opacity(0.4), item.tint, item.tint.opacity(0.4)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: 68, height: 5)
+                    .shadow(color: item.tint.opacity(0.45), radius: 6, y: 1)
+                    .transition(.opacity)
+            } else {
+                // Phase 2: Expanded calm frosted pill
+                VStack(spacing: 0) {
+                    HStack(spacing: 9) {
+                        Button {
+                            if let onAction = item.onAction {
+                                onAction()
+                            } else {
+                                item.onDismiss()
+                            }
+                        } label: {
+                            HStack(spacing: 9) {
+                                ZStack {
+                                    Circle()
+                                        .fill(item.tint.opacity(0.14))
+                                        .frame(width: 24, height: 24)
+                                    Image(systemName: item.icon)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(item.tint)
+                                }
+
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(item.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(PharosColor.textPrimary)
+                                        .lineLimit(1)
+                                    Text(item.subtitle)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(PharosColor.textSecondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer(minLength: 8)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+
+                        if extraCount > 0, let onExpandStack {
+                            Button(action: onExpandStack) {
+                                Text(L10n.shared.notificationMoreCount(extraCount))
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                    .foregroundStyle(PharosColor.textSecondary)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 3)
+                                    .background(Capsule().fill(PharosColor.fill))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if let actionLabel = item.actionLabel, let onAction = item.onAction {
+                            Button(action: onAction) {
+                                Text(actionLabel)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(item.tint)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(item.tint.opacity(0.12)))
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        Button(action: item.onDismiss) {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(PharosColor.textTertiary)
+                                .frame(width: 19, height: 19)
+                                .background(Circle().fill(PharosColor.fill.opacity(0.65)))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L10n.shared.dismissBanner)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+
+                    // 1.5pt bottom linear progress / reveal line
+                    GeometryReader { geo in
+                        let w = max(0, geo.size.width * barProgress)
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(item.tint.opacity(0.10))
+                            Rectangle()
+                                .fill(
+                                    LinearGradient(
+                                        colors: [item.tint.opacity(0.55), item.tint],
+                                        startPoint: .leading,
+                                        endPoint: .trailing
+                                    )
+                                )
+                                .frame(width: w)
+                        }
+                    }
+                    .frame(height: 1.5)
+                }
+                .background(shape.fill(.regularMaterial))
+                .overlay(
+                    shape.strokeBorder(
+                        LinearGradient(
+                            colors: [.white.opacity(0.24), PharosColor.separator.opacity(0.45)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: 0.65
+                    )
+                )
+                .clipShape(shape)
+                .shadow(color: .black.opacity(0.14), radius: 14, y: 6)
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity))
+            }
+        }
+        .onAppear {
+            if reduceMotion {
+                isExpanded = true
+                barProgress = 1.0
+                return
+            }
+            isExpanded = false
+            barProgress = item.autoDismissSeconds != nil ? 1.0 : 0.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) {
+                withAnimation(.spring(response: 0.42, dampingFraction: 0.80)) {
+                    isExpanded = true
+                }
+                if let duration = item.autoDismissSeconds {
+                    withAnimation(.linear(duration: duration)) {
+                        barProgress = 0.0
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.65)) {
+                        barProgress = 1.0
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Bottom-Center Floating Notification Overlay
+
+/// Non-intrusive bottom-centered floating morphing pill stack over `detailView` (never blocks page headers).
 struct FloatingNotificationPillOverlay: View {
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var updateStore = UpdateStore.shared
@@ -77,30 +194,56 @@ struct FloatingNotificationPillOverlay: View {
     @Binding var selection: MainWindowView.SidebarItem?
     @Binding var dismissedUpdateVersion: String?
 
-    @State private var isExpanded = false
-    @State private var appeared = false
+    @State private var stackExpanded = false
 
     private var items: [FloatingPillItem] {
-        var list = notifier.activeInAppAlerts.map { alert in
-            FloatingPillItem(
+        var list: [FloatingPillItem] = []
+
+        if let demo = notifier.demoToastBanner {
+            list.append(FloatingPillItem(
+                id: demo.id,
+                icon: demo.icon,
+                title: demo.title,
+                subtitle: demo.subtitle,
+                tint: PharosColor.accent,
+                actionLabel: nil,
+                autoDismissSeconds: 4.1,
+                onAction: {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        notifier.dismissDemoToast(markRead: true)
+                    }
+                },
+                onDismiss: {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        notifier.dismissDemoToast(markRead: true)
+                    }
+                }
+            ))
+        }
+
+        for alert in notifier.activeInAppAlerts {
+            list.append(FloatingPillItem(
                 id: alert.id,
                 icon: alert.icon,
                 title: alert.title,
                 subtitle: alert.subtitle,
-                tint: alert.level == .critical ? PharosColor.error : PharosColor.warning,
+                tint: tint(for: alert.level),
                 actionLabel: l10n.viewDetailsAction,
+                autoDismissSeconds: nil,
                 onAction: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         selection = alert.targetItem
+                        notifier.dismissInAppAlert(id: alert.id)
                     }
                 },
                 onDismiss: {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         notifier.dismissInAppAlert(id: alert.id)
                     }
                 }
-            )
+            ))
         }
+
         if let manifest = updateStore.availableManifest, manifest.version != dismissedUpdateVersion {
             list.append(FloatingPillItem(
                 id: "update:\(manifest.version)",
@@ -109,14 +252,18 @@ struct FloatingNotificationPillOverlay: View {
                 subtitle: "v\(manifest.version)",
                 tint: PharosColor.amber,
                 actionLabel: l10n.updateNowAction,
+                autoDismissSeconds: nil,
                 onAction: {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         selection = .settings
+                        dismissedUpdateVersion = manifest.version
+                        notifier.markMatchingHistoryRead(prefix: "update:\(manifest.version)")
                     }
                 },
                 onDismiss: {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         dismissedUpdateVersion = manifest.version
+                        notifier.markMatchingHistoryRead(prefix: "update:\(manifest.version)")
                     }
                 }
             ))
@@ -128,18 +275,14 @@ struct FloatingNotificationPillOverlay: View {
         let current = items
         if !current.isEmpty {
             VStack(spacing: 6) {
-                if current.count == 1 || isExpanded {
-                    ForEach(current) { item in
-                        pillCard(item: item, extraCount: 0)
-                            .transition(pillTransition)
-                    }
+                if current.count == 1 || stackExpanded {
                     if current.count > 1 {
                         Button {
                             withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                                isExpanded = false
+                                stackExpanded = false
                             }
                         } label: {
-                            Label(l10n.notificationCollapseStack, systemImage: "chevron.up")
+                            Label(l10n.notificationCollapseStack, systemImage: "chevron.down")
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(PharosColor.textSecondary)
                                 .padding(.horizontal, 10)
@@ -148,133 +291,65 @@ struct FloatingNotificationPillOverlay: View {
                                 .overlay(Capsule().strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
                         }
                         .buttonStyle(.plain)
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        .transition(.opacity)
                     }
-                } else {
-                    ZStack(alignment: .top) {
-                        // Ghosted rear card peeking beneath for stacked depth
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(.regularMaterial)
-                            .frame(height: 36)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .strokeBorder(PharosColor.separator.opacity(0.45), lineWidth: 0.5)
-                            )
-                            .scaleEffect(0.95)
-                            .offset(y: 6)
-                            .opacity(0.68)
 
-                        pillCard(item: current[0], extraCount: current.count - 1)
+                    ForEach(current) { item in
+                        MorphingLineToastCard(item: item, extraCount: 0, onExpandStack: nil)
+                            .transition(toastTransition)
                     }
-                    .transition(pillTransition)
-                }
-            }
-            .frame(maxWidth: 540)
-            .padding(.top, 12)
-            .padding(.horizontal, 20)
-            .scaleEffect(
-                x: (appeared || reduceMotion) ? 1.0 : 0.88,
-                y: (appeared || reduceMotion) ? 1.0 : 0.72,
-                anchor: .top
-            )
-            .blur(radius: (appeared || reduceMotion) ? 0 : 4)
-            .opacity(appeared ? 1.0 : 0)
-            .onAppear {
-                if reduceMotion {
-                    appeared = true
                 } else {
-                    withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
-                        appeared = true
+                    ZStack(alignment: .bottom) {
+                        // Ghosted rear pill peeking above in bottom stack
+                        RoundedRectangle(cornerRadius: 15, style: .continuous)
+                            .fill(.regularMaterial)
+                            .frame(height: 38)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                    .strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5)
+                            )
+                            .scaleEffect(0.94)
+                            .offset(y: -7)
+                            .opacity(0.65)
+
+                        MorphingLineToastCard(
+                            item: current[0],
+                            extraCount: current.count - 1,
+                            onExpandStack: {
+                                withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
+                                    stackExpanded = true
+                                }
+                            }
+                        )
                     }
+                    .transition(toastTransition)
                 }
             }
+            .frame(maxWidth: 480)
+            .padding(.bottom, 18)
+            .padding(.horizontal, 24)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: current.map(\.id))
             .onChange(of: current.count) { _, count in
-                if count <= 1 { isExpanded = false }
+                if count <= 1 { stackExpanded = false }
             }
         }
     }
 
-    private var pillTransition: AnyTransition {
+    private var toastTransition: AnyTransition {
         reduceMotion
             ? .opacity
             : .asymmetric(
-                insertion: .move(edge: .top).combined(with: .scale(scale: 0.90, anchor: .top)).combined(with: .opacity),
-                removal: .scale(scale: 0.92, anchor: .top).combined(with: .opacity)
+                insertion: .move(edge: .bottom).combined(with: .opacity),
+                removal: .move(edge: .bottom).combined(with: .opacity)
             )
     }
 
-    private func pillCard(item: FloatingPillItem, extraCount: Int) -> some View {
-        HStack(spacing: 9) {
-            ZStack {
-                Circle()
-                    .fill(item.tint.opacity(0.15))
-                    .frame(width: 24, height: 24)
-                Image(systemName: item.icon)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(item.tint)
-            }
-
-            HStack(spacing: 5) {
-                Text(item.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PharosColor.textPrimary)
-                    .lineLimit(1)
-                Text("·")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-                Text(item.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(PharosColor.textSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 6)
-
-            if extraCount > 0 {
-                Button {
-                    withAnimation(.spring(response: 0.36, dampingFraction: 0.80)) {
-                        isExpanded = true
-                    }
-                } label: {
-                    Text(l10n.notificationMoreCount(extraCount))
-                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(PharosColor.textSecondary)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(PharosColor.fill))
-                }
-                .buttonStyle(.plain)
-            }
-
-            Button(action: item.onAction) {
-                Text(item.actionLabel)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(item.tint)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3.5)
-                    .background(Capsule().fill(item.tint.opacity(0.14)))
-                    .overlay(Capsule().strokeBorder(item.tint.opacity(0.35), lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-
-            Button(action: item.onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-                    .frame(width: 19, height: 19)
-                    .background(Circle().fill(PharosColor.fill.opacity(0.65)))
-            }
-            .buttonStyle(.plain)
-            .help(l10n.dismissBanner)
+    private func tint(for level: ActiveAlertLevel) -> Color {
+        switch level {
+        case .info: return PharosColor.accent
+        case .warning: return PharosColor.warning
+        case .critical: return PharosColor.error
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 6.5)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .linearSweepBorder(tint: item.tint, cornerRadius: 14)
-        .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
     }
 }
 
@@ -325,152 +400,236 @@ struct PopoverAlertStack: View {
     }
 
     private func compactAlertCard(alert: ActiveAlertBanner, extraCount: Int) -> some View {
-        let tint = alert.level == .critical ? PharosColor.error : PharosColor.warning
-        return HStack(spacing: 6) {
-            Button {
-                AppDelegate.shared?.showMainWindow(selecting: alert.targetItem)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: alert.icon)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(tint)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(alert.title)
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(PharosColor.textPrimary)
-                            .lineLimit(1)
-                        Text(alert.subtitle)
-                            .font(.system(size: 9.5))
-                            .foregroundStyle(PharosColor.textSecondary)
-                            .lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if extraCount > 0 {
+        let tint: Color = alert.level == .critical ? PharosColor.error : (alert.level == .warning ? PharosColor.warning : PharosColor.accent)
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
                 Button {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
-                        isExpanded = true
-                    }
+                    notifier.dismissInAppAlert(id: alert.id)
+                    AppDelegate.shared?.showMainWindow(selecting: alert.targetItem)
                 } label: {
-                    Text("+\(extraCount)")
-                        .font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                        .foregroundStyle(PharosColor.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(PharosColor.fill))
+                    HStack(spacing: 6) {
+                        Image(systemName: alert.icon)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tint)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(alert.title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(PharosColor.textPrimary)
+                                .lineLimit(1)
+                            Text(alert.subtitle)
+                                .font(.system(size: 9.5))
+                                .foregroundStyle(PharosColor.textSecondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-            }
 
-            Button {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                    notifier.dismissInAppAlert(id: alert.id)
+                if extraCount > 0 {
+                    Button {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                            isExpanded = true
+                        }
+                    } label: {
+                        Text("+\(extraCount)")
+                            .font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundStyle(PharosColor.textSecondary)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(PharosColor.fill))
+                    }
+                    .buttonStyle(.plain)
                 }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-                    .frame(width: 16, height: 16)
-                    .background(Circle().fill(PharosColor.fill))
+
+                Button {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        notifier.dismissInAppAlert(id: alert.id)
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(PharosColor.textTertiary)
+                        .frame(width: 16, height: 16)
+                        .background(Circle().fill(PharosColor.fill))
+                }
+                .buttonStyle(.plain)
+                .help(l10n.dismissAlert)
             }
-            .buttonStyle(.plain)
-            .help(l10n.dismissAlert)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+
+            Rectangle()
+                .fill(LinearGradient(colors: [tint.opacity(0.45), tint], startPoint: .leading, endPoint: .trailing))
+                .frame(height: 1.5)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(tint.opacity(0.10))
-        )
-        .linearSweepBorder(tint: tint, cornerRadius: 9, lineWidth: 1.0)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
     }
 }
 
-// MARK: - Notification Center Bell & Popover
+// MARK: - Sidebar Header Bell Pill & Bento Floating Drawer
 
-struct NotificationBellButton: View {
-    enum Style {
-        case sidebarCircle
-        case popoverCompact
-    }
-
-    let style: Style
-    var onNavigate: ((MainWindowView.SidebarItem) -> Void)? = nil
-
+/// Sits inline in the top-right of the Left Sidebar header, level with macOS traffic lights.
+struct SidebarNotificationBellPill: View {
+    @Binding var isPresented: Bool
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var l10n = L10n.shared
-    @State private var showCenter = false
+
+    private var badgeCount: Int {
+        notifier.unreadBadgeCount
+    }
 
     private var hasCritical: Bool {
         notifier.activeInAppAlerts.contains(where: { $0.level == .critical })
     }
 
-    private var badgeCount: Int {
-        notifier.history.unreadCount + notifier.activeInAppAlerts.count
-    }
-
-    private var dotColor: Color {
+    private var pillTint: Color {
         hasCritical ? PharosColor.error : PharosColor.accent
     }
 
     var body: some View {
         Button {
-            showCenter.toggle()
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                isPresented.toggle()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: badgeCount > 0 ? "bell.badge.fill" : "bell")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(
+                        isPresented ? pillTint : (badgeCount > 0 ? pillTint : PharosColor.textSecondary)
+                    )
+
+                if badgeCount > 0 {
+                    Text("\(min(badgeCount, 99))")
+                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                        .foregroundStyle(pillTint)
+                }
+            }
+            .padding(.horizontal, badgeCount > 0 ? 7 : 6)
+            .frame(height: 22)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(
+                        isPresented
+                            ? pillTint.opacity(0.16)
+                            : (badgeCount > 0 ? pillTint.opacity(0.10) : PharosColor.fill.opacity(0.75))
+                    )
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        isPresented ? pillTint.opacity(0.45) : PharosColor.separator.opacity(0.35),
+                        lineWidth: 0.5
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .help(l10n.notificationCenterTitle)
+    }
+}
+
+/// Compact bell trigger inside the Menu Bar Popover header (opens inline notification center view).
+struct PopoverHeaderBellButton: View {
+    @Binding var isPresented: Bool
+    @ObservedObject private var notifier = Notifier.shared
+    @ObservedObject private var l10n = L10n.shared
+
+    private var badgeCount: Int {
+        notifier.unreadBadgeCount
+    }
+
+    private var hasCritical: Bool {
+        notifier.activeInAppAlerts.contains(where: { $0.level == .critical })
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) {
+                isPresented = true
+            }
         } label: {
             ZStack(alignment: .topTrailing) {
-                if style == .sidebarCircle {
-                    Image(systemName: badgeCount > 0 ? "bell.badge" : "bell")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(showCenter ? PharosColor.accent : PharosColor.textSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(showCenter ? PharosColor.accent.opacity(0.14) : PharosColor.fill))
-                        .overlay(Circle().stroke(showCenter ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.35), lineWidth: 0.5))
-                } else {
-                    Image(systemName: badgeCount > 0 ? "bell.badge" : "bell")
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(showCenter ? PharosColor.accent : .secondary)
-                        .frame(width: 22, height: 22)
-                        .background(Circle().fill(showCenter ? PharosColor.accent.opacity(0.12) : Color.clear))
-                }
+                Image(systemName: badgeCount > 0 ? "bell.badge" : "bell")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(badgeCount > 0 ? (hasCritical ? PharosColor.error : PharosColor.accent) : .secondary)
+                    .frame(width: 22, height: 22)
 
                 if badgeCount > 0 {
                     Circle()
-                        .fill(dotColor)
-                        .frame(width: 6.5, height: 6.5)
-                        .offset(x: style == .sidebarCircle ? 0 : -1, y: style == .sidebarCircle ? 1 : 2)
+                        .fill(hasCritical ? PharosColor.error : PharosColor.accent)
+                        .frame(width: 5.5, height: 5.5)
+                        .offset(x: -1, y: 2)
                 }
             }
         }
         .buttonStyle(.plain)
         .help(l10n.notificationCenterTitle)
-        .popover(isPresented: $showCenter, arrowEdge: style == .sidebarCircle ? .top : .bottom) {
-            NotificationCenterPopover(
-                onSelectTarget: { item in
-                    showCenter = false
-                    if let onNavigate {
-                        onNavigate(item)
-                    } else {
-                        AppDelegate.shared?.showMainWindow(selecting: item)
-                    }
-                },
-                onOpenSettings: {
-                    showCenter = false
-                    if let onNavigate {
-                        onNavigate(.settings)
-                    } else {
-                        AppDelegate.shared?.showMainWindow(selecting: .settings)
-                    }
-                }
-            )
-        }
     }
 }
 
-struct NotificationCenterPopover: View {
+/// Bento Floating Island Notification Center drawer (replaces clunky arrowed system popovers).
+struct BentoNotificationCenterDrawer: View {
+    let onSelectTarget: (MainWindowView.SidebarItem) -> Void
+    let onOpenSettings: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        NotificationCenterBody(
+            showsBackButton: false,
+            onBack: onClose,
+            onSelectTarget: onSelectTarget,
+            onOpenSettings: onOpenSettings
+        )
+        .frame(width: 340)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(.regularMaterial)
+        )
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(PharosColor.surface.opacity(0.82))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(PharosColor.separator.opacity(0.45), lineWidth: 0.5)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 22, y: 10)
+    }
+}
+
+/// Inline Notification Center view inside the 340pt Menu Bar Popover (matches SettingsView transition).
+struct PopoverNotificationCenterView: View {
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        NotificationCenterBody(
+            showsBackButton: true,
+            onBack: {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    isPresented = false
+                }
+            },
+            onSelectTarget: { item in
+                isPresented = false
+                AppDelegate.shared?.showMainWindow(selecting: item)
+            },
+            onOpenSettings: {
+                isPresented = false
+                AppDelegate.shared?.showMainWindow(selecting: .settings)
+            }
+        )
+    }
+}
+
+/// Shared Notification Center list & timeline body used by both Bento Drawer and Menu Bar Popover.
+private struct NotificationCenterBody: View {
+    let showsBackButton: Bool
+    let onBack: () -> Void
     let onSelectTarget: (MainWindowView.SidebarItem) -> Void
     let onOpenSettings: () -> Void
 
@@ -479,13 +638,23 @@ struct NotificationCenterPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Header
             HStack(spacing: 8) {
+                if showsBackButton {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 22, height: 22)
+                            .background(Circle().fill(PharosColor.fill))
+                    }
+                    .buttonStyle(.plain)
+                }
+
                 Label(l10n.notificationCenterTitle, systemImage: "bell.fill")
                     .font(.system(size: 12.5, weight: .semibold))
 
-                if notifier.history.unreadCount > 0 {
-                    Text("\(notifier.history.unreadCount)")
+                if notifier.unreadBadgeCount > 0 {
+                    Text("\(notifier.unreadBadgeCount)")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
                         .foregroundStyle(.white)
                         .padding(.horizontal, 5.5)
@@ -495,7 +664,7 @@ struct NotificationCenterPopover: View {
 
                 Spacer()
 
-                if notifier.history.unreadCount > 0 {
+                if notifier.unreadBadgeCount > 0 {
                     Button(l10n.notificationMarkAllRead) {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             notifier.markAllRead()
@@ -524,8 +693,8 @@ struct NotificationCenterPopover: View {
                 .buttonStyle(.plain)
                 .help(l10n.settings)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, showsBackButton ? 4 : 14)
+            .padding(.vertical, showsBackButton ? 6 : 11)
 
             Divider()
 
@@ -542,7 +711,7 @@ struct NotificationCenterPopover: View {
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 34)
+                .padding(.vertical, 36)
                 .padding(.horizontal, 16)
             } else {
                 ScrollView {
@@ -573,18 +742,18 @@ struct NotificationCenterPopover: View {
                             }
                         }
                     }
-                    .padding(12)
+                    .padding(showsBackButton ? 6 : 12)
                     .pharosSlimScroller()
                 }
-                .frame(maxHeight: 320)
+                .frame(maxHeight: 340)
             }
         }
-        .frame(width: 336)
     }
 
     private func activeRow(_ alert: ActiveAlertBanner) -> some View {
-        let tint = alert.level == .critical ? PharosColor.error : PharosColor.warning
+        let tint: Color = alert.level == .critical ? PharosColor.error : (alert.level == .warning ? PharosColor.warning : PharosColor.accent)
         return Button {
+            notifier.dismissInAppAlert(id: alert.id)
             onSelectTarget(alert.targetItem)
         } label: {
             HStack(spacing: 8) {
@@ -610,7 +779,7 @@ struct NotificationCenterPopover: View {
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.28), lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(tint.opacity(0.25), lineWidth: 0.5))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

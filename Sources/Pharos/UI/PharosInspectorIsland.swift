@@ -41,10 +41,6 @@ struct PharosInspectorIsland: View {
 
             Spacer()
 
-            NotificationBellButton(style: .popoverCompact) { item in
-                WindowRouter.shared.request = item
-            }
-
             Button(action: onCollapse) {
                 Image(systemName: "sidebar.trailing")
                     .font(.system(size: 11.5, weight: .medium))

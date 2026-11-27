@@ -6,6 +6,7 @@ struct PopoverView: View {
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var layoutStore = PopoverLayoutStore.shared
     @State private var showSettings = false
+    @State private var showNotifications = false
     @AppStorage("popoverTab") private var tab: PopoverTab = .projects
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -22,6 +23,12 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             if showSettings {
                 SettingsView(isPresented: $showSettings)
+                    .transition(isBlurActive ? .asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.98)),
+                        removal: .opacity
+                    ) : .identity)
+            } else if showNotifications {
+                PopoverNotificationCenterView(isPresented: $showNotifications)
                     .transition(isBlurActive ? .asymmetric(
                         insertion: .opacity.combined(with: .scale(scale: 0.98)),
                         removal: .opacity
@@ -61,6 +68,7 @@ struct PopoverView: View {
             refreshTask = nil
             isRefreshingBlur = false
             isAppearing = true
+            showNotifications = false
         }
     }
 
@@ -74,7 +82,7 @@ struct PopoverView: View {
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
-            NotificationBellButton(style: .popoverCompact)
+            PopoverHeaderBellButton(isPresented: $showNotifications)
         }
     }
 

@@ -4,6 +4,7 @@ import PharosCore
 import UserNotifications
 
 enum ActiveAlertLevel: String, Sendable, Equatable {
+    case info
     case warning
     case critical
 }
@@ -59,6 +60,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
     /// Feedback pulse when test notification is triggered.
     @Published private(set) var testNotificationDelivered = false
+
+    /// Transient in-app toast banner for live preview/test feedback (auto-dismisses after 4.2s).
+    @Published private(set) var demoToastBanner: ActiveAlertBanner? = nil
+
+    private var demoToastTask: Task<Void, Never>?
 
     private enum Keys {
         static let memory = "notifyMemory"
@@ -202,16 +208,31 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     func handleNotificationClick(identifier: String) {
         AppDelegate.shared?.showMainWindow()
 
-        if identifier.hasPrefix("memory") || identifier.hasPrefix("bloat") {
+        if identifier.hasPrefix("memory") {
             WindowRouter.shared.request = .systemMemory
+            dismissInAppAlert(id: "memory")
+        } else if identifier.hasPrefix("bloat") {
+            WindowRouter.shared.request = .systemMemory
+            dismissInAppAlert(id: "bloat")
         } else if identifier.hasPrefix("disk") {
             WindowRouter.shared.request = .diskCleanup
+            dismissInAppAlert(id: "disk")
+        } else if identifier.hasPrefix("thermal:clamshell-abort") {
+            WindowRouter.shared.request = .thermals
+            dismissInAppAlert(id: "clamshell-abort")
         } else if identifier.hasPrefix("thermal") {
             WindowRouter.shared.request = .thermals
+            dismissInAppAlert(id: "thermal")
         } else if identifier.hasPrefix("favorite") {
             WindowRouter.shared.request = .portsOverview
+            markMatchingHistoryRead(prefix: identifier)
         } else if identifier.hasPrefix("update") {
             WindowRouter.shared.request = .settings
+            markMatchingHistoryRead(prefix: identifier)
+        } else if identifier.hasPrefix("test:") {
+            WindowRouter.shared.request = .settings
+            markMatchingHistoryRead(prefix: identifier)
+            dismissDemoToast()
         }
     }
 
@@ -377,24 +398,81 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         self.activeInAppAlerts = current
     }
 
+    /// Deduplicated unread badge count across active alerts and unread timeline records.
+    var unreadBadgeCount: Int {
+        let unreadKeys = Set(history.records.filter { !$0.isRead }.map { Self.alertKey(forDedupeKey: $0.dedupeKey) })
+        let extraActive = activeInAppAlerts.filter { !unreadKeys.contains($0.id) }.count
+        return history.unreadCount + extraActive
+    }
+
     func dismissInAppAlert(id: String) {
         dismissedInAppAlertIDs.insert(id)
         activeInAppAlerts.removeAll { $0.id == id }
         if id == "clamshell-abort" {
             FanStore.shared.dismissClamshellAbort()
         }
+        markMatchingHistoryRead(alertID: id)
     }
 
     // MARK: - Notification History Center
 
     func markRead(id: String) {
+        if let rec = history.records.first(where: { $0.id == id }) {
+            let alertID = Self.alertKey(forDedupeKey: rec.dedupeKey)
+            if activeInAppAlerts.contains(where: { $0.id == alertID }) {
+                dismissedInAppAlertIDs.insert(alertID)
+                activeInAppAlerts.removeAll { $0.id == alertID }
+                if alertID == "clamshell-abort" {
+                    FanStore.shared.dismissClamshellAbort()
+                }
+            }
+            if rec.dedupeKey.hasPrefix("test:"), demoToastBanner?.id == rec.dedupeKey {
+                demoToastTask?.cancel()
+                demoToastTask = nil
+                demoToastBanner = nil
+            }
+        }
         history.markRead(id: id)
         saveHistory()
     }
 
     func markAllRead() {
+        for alert in activeInAppAlerts {
+            dismissedInAppAlertIDs.insert(alert.id)
+            if alert.id == "clamshell-abort" {
+                FanStore.shared.dismissClamshellAbort()
+            }
+        }
+        activeInAppAlerts.removeAll()
+        demoToastTask?.cancel()
+        demoToastTask = nil
+        demoToastBanner = nil
         history.markAllRead()
         saveHistory()
+    }
+
+    func markMatchingHistoryRead(prefix: String) {
+        var changed = false
+        for rec in history.records where !rec.isRead && rec.dedupeKey.hasPrefix(prefix) {
+            history.markRead(id: rec.id)
+            changed = true
+        }
+        if changed { saveHistory() }
+    }
+
+    private func markMatchingHistoryRead(alertID: String) {
+        var changed = false
+        for rec in history.records where !rec.isRead && Self.alertKey(forDedupeKey: rec.dedupeKey) == alertID {
+            history.markRead(id: rec.id)
+            changed = true
+        }
+        if changed { saveHistory() }
+    }
+
+    private static func alertKey(forDedupeKey dedupeKey: String) -> String {
+        if dedupeKey.hasPrefix("disk:") { return "disk" }
+        if dedupeKey.hasPrefix("clamshell-abort") { return "clamshell-abort" }
+        return dedupeKey
     }
 
     func removeHistory(id: String) {
@@ -564,12 +642,22 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         sendSystemNotification(id: "thermal:clamshell-abort", title: l10n.clamshellAbortBannerTitle, body: body)
     }
 
+    public func dismissDemoToast(markRead: Bool = false) {
+        if markRead, let id = demoToastBanner?.id {
+            markMatchingHistoryRead(prefix: id)
+        }
+        demoToastTask?.cancel()
+        demoToastTask = nil
+        demoToastBanner = nil
+    }
+
     public func sendTestNotification() {
         requestIfNeeded()
 
         let l10n = L10n.shared
+        let toastID = "test:\(UUID().uuidString)"
         if history.record(NotificationRecord(
-            dedupeKey: "test:\(UUID().uuidString)",
+            dedupeKey: toastID,
             title: l10n.testNotificationTitle,
             subtitle: l10n.testNotificationBody,
             icon: "bell.badge.fill",
@@ -579,8 +667,24 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             saveHistory()
         }
 
+        // Surface bottom floating morphing pill preview in-app with 4.2s auto-collapse
+        demoToastTask?.cancel()
+        demoToastBanner = ActiveAlertBanner(
+            id: toastID,
+            icon: "bell.badge.fill",
+            title: l10n.testNotificationTitle,
+            subtitle: l10n.testNotificationBody,
+            level: .info,
+            targetItem: .settings
+        )
+        demoToastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 4_200_000_000)
+            guard !Task.isCancelled else { return }
+            self?.demoToastBanner = nil
+        }
+
         sendSystemNotification(
-            id: "test:\(UUID().uuidString)",
+            id: toastID,
             title: l10n.testNotificationTitle,
             body: l10n.testNotificationBody
         ) { [weak self] error in
