@@ -283,7 +283,7 @@ struct BatteryControlView: View {
                     Spacer()
                     Text("\(scrubbingLimit ?? battery.targetLimit)%")
                         .font(PharosFont.metricValue)
-                        .foregroundStyle(PharosColor.accent)
+                        .foregroundStyle(PharosColor.success)
                         .contentTransition(.numericText())
                         .animation(.easeOut(duration: 0.12), value: scrubbingLimit ?? battery.targetLimit)
                 }
@@ -297,7 +297,7 @@ struct BatteryControlView: View {
                         midStep: 5,
                         recommendedValue: 80,
                         unit: "%",
-                        accentColor: PharosColor.accent,
+                        selectionColor: PharosColor.success,
                         isDisabled: battery.helper != .ready || battery.busy,
                         onScrubChange: { scrubbingLimit = $0 }
                     )
@@ -375,9 +375,6 @@ struct BatteryControlView: View {
 
                     Spacer()
                 }
-
-                // Safe design explanation
-                PharosBanner(kind: .success, text: l10n.batterySafeLimitTip)
 
                 if battery.reading.hasSystemLimitConflict {
                     PharosBanner(kind: .warning, text: l10n.systemLimitConflictNotice(limit: battery.reading.systemChargeLimit ?? 80)) {

@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Mechanical tactile precision ruler slider with Gaussian hover wave undulation,
-/// spring-damped needle snapping, and trackpad haptic detents.
+/// Mechanical tactile precision ruler slider with dense micro-ticks,
+/// Gaussian hover wave undulation, and an integrated amber indicator tick.
 struct MechanicalRulerSlider: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
@@ -10,7 +10,7 @@ struct MechanicalRulerSlider: View {
     var midStep: Int = 5
     var recommendedValue: Int? = nil
     var unit: String = "%"
-    var accentColor: Color = PharosColor.accent
+    var selectionColor: Color = PharosColor.success
     var isDisabled: Bool = false
     var onScrubChange: ((Int?) -> Void)? = nil
 
@@ -51,25 +51,24 @@ struct MechanicalRulerSlider: View {
                 return min(max(Int(raw.rounded()), range.lowerBound), range.upperBound)
             }
 
-            let needleX = xForTick(activeTick)
-            let effectivePointerX = hoverX ?? needleX
+            let selectedX = xForTick(activeTick)
+            let effectivePointerX = hoverX ?? selectedX
 
             ZStack(alignment: .topLeading) {
-                // Interactive vector ticks + mechanical needle
+                // High-density vector ticks + integrated amber selection tick (no overlay dot)
                 RulerWaveCanvas(
                     range: range,
                     majorStep: majorStep,
                     midStep: midStep,
                     recommendedValue: recommendedValue,
                     activeTick: activeTick,
-                    accentColor: accentColor,
+                    selectionColor: selectionColor,
                     isDark: colorScheme == .dark,
                     isDisabled: isDisabled,
                     horizontalInset: horizontalInset,
                     trackHeight: trackHeight,
-                    pointerX: animatedPointerX > 0 ? animatedPointerX : needleX,
-                    waveStrength: reduceMotion ? 0 : waveStrength,
-                    needleX: needleX
+                    pointerX: animatedPointerX > 0 ? animatedPointerX : selectedX,
+                    waveStrength: reduceMotion ? 0 : waveStrength
                 )
                 .frame(height: trackHeight)
 
@@ -82,7 +81,7 @@ struct MechanicalRulerSlider: View {
                             .font(.system(size: 9.5, weight: isSelected ? .bold : .medium).monospacedDigit())
                             .foregroundStyle(
                                 isSelected
-                                    ? accentColor
+                                    ? selectionColor
                                     : (isRecommended ? PharosColor.textSecondary : PharosColor.textTertiary)
                             )
                             .position(x: xForTick(tick), y: labelHeight / 2)
@@ -91,21 +90,24 @@ struct MechanicalRulerSlider: View {
                 .frame(height: labelHeight)
                 .offset(y: trackHeight + 2)
 
-                // Floating live hover/scrub badge above wave crest
+                // Floating live hover/scrub readout pill above wave crest
                 if !isDisabled, let previewTick = dragTick ?? (hoverX != nil ? hoveredTick : nil) {
                     let badgeX = min(max(effectivePointerX, 26), width - 26)
                     Text("\(previewTick)\(unit)")
                         .font(.system(size: 10, weight: .bold).monospacedDigit())
-                        .foregroundStyle(isDragging ? .white : accentColor)
+                        .foregroundStyle(isDragging ? Color.white : PharosColor.textPrimary)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(isDragging ? accentColor : PharosColor.surface)
+                                .fill(isDragging ? selectionColor : PharosColor.surface)
                         )
                         .overlay(
                             Capsule(style: .continuous)
-                                .strokeBorder(accentColor.opacity(isDragging ? 0 : 0.45), lineWidth: 0.75)
+                                .strokeBorder(
+                                    isDragging ? Color.clear : selectionColor.opacity(0.55),
+                                    lineWidth: 0.75
+                                )
                         )
                         .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
                         .position(x: badgeX, y: -6)
@@ -183,7 +185,7 @@ struct MechanicalRulerSlider: View {
 
                         if finalTick != value {
                             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.78)) {
+                            withAnimation(.spring(response: 0.24, dampingFraction: 0.80)) {
                                 value = finalTick
                             }
                         }
@@ -206,14 +208,15 @@ struct MechanicalRulerSlider: View {
     }
 }
 
-/// GPU-smooth animatable Canvas renderer for the 51 ruler ticks + Gaussian wave + precision needle.
+/// High-density animatable Canvas renderer: draws micro-subdivisions between integer steps
+/// and renders the active position directly as an amber/yellow ruler tick without overlay dots.
 private struct RulerWaveCanvas: View, Animatable {
     let range: ClosedRange<Int>
     let majorStep: Int
     let midStep: Int
     let recommendedValue: Int?
     let activeTick: Int
-    let accentColor: Color
+    let selectionColor: Color
     let isDark: Bool
     let isDisabled: Bool
     let horizontalInset: CGFloat
@@ -221,71 +224,81 @@ private struct RulerWaveCanvas: View, Animatable {
 
     var pointerX: CGFloat
     var waveStrength: CGFloat
-    var needleX: CGFloat
 
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get {
-            AnimatablePair(pointerX, AnimatablePair(waveStrength, needleX))
-        }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(pointerX, waveStrength) }
         set {
             pointerX = newValue.first
-            waveStrength = newValue.second.first
-            needleX = newValue.second.second
+            waveStrength = newValue.second
         }
     }
 
     var body: some View {
         Canvas { context, size in
             let usableWidth = max(1, size.width - horizontalInset * 2)
-            let span = CGFloat(max(1, range.upperBound - range.lowerBound))
+            let totalSteps = max(1, range.upperBound - range.lowerBound)
+            let subdivisions = usableWidth >= 400 ? 3 : 2
+            let totalLines = totalSteps * subdivisions
             let baselineY = trackHeight - 3
             let sigma: CGFloat = 26
 
-            // Subtle recessed ruler track line along the base
+            // Subtle recessed baseline hairline
             let baseLine = Path(roundedRect: CGRect(x: horizontalInset, y: baselineY - 0.5, width: usableWidth, height: 1), cornerRadius: 0.5)
             context.fill(baseLine, with: .color(Color.primary.opacity(isDark ? 0.12 : 0.08)))
 
-            // Draw ticks with Gaussian hover undulation
-            for tick in range {
-                let t = CGFloat(tick - range.lowerBound) / span
+            for idx in 0...totalLines {
+                let t = CGFloat(idx) / CGFloat(totalLines)
                 let tickX = horizontalInset + t * usableWidth
+
+                let isIntegerTick = (idx % subdivisions == 0)
+                let integerVal = range.lowerBound + (idx / subdivisions)
+                let isSelected = isIntegerTick && (integerVal == activeTick)
 
                 let baseH: CGFloat
                 let baseW: CGFloat
-                if (tick - range.lowerBound) % majorStep == 0 {
+                if isSelected {
+                    baseH = 22
+                    baseW = 2.2
+                } else if isIntegerTick && (integerVal - range.lowerBound) % majorStep == 0 {
                     baseH = 15
-                    baseW = 1.6
-                } else if (tick - range.lowerBound) % midStep == 0 {
+                    baseW = 1.4
+                } else if isIntegerTick && (integerVal - range.lowerBound) % midStep == 0 {
                     baseH = 11
-                    baseW = 1.2
+                    baseW = 1.15
+                } else if isIntegerTick {
+                    baseH = 8
+                    baseW = 0.95
                 } else {
-                    baseH = 7
-                    baseW = 1.0
+                    baseH = 5.5
+                    baseW = 0.85
                 }
 
                 // Gaussian wave crest near cursor
                 let dist = abs(pointerX - tickX)
                 let wave = waveStrength * exp(-(dist * dist) / (2 * sigma * sigma))
 
-                // Smoothly grow tick height + thickness + floating lift under the wave
                 let waveLift = wave * 2.5
-                let tickH = baseH + wave * 13.0
-                let tickW = baseW + wave * 0.7
-
-                let isPassed = tick <= activeTick
-                let isRecommended = (tick == recommendedValue)
+                let tickH = baseH + wave * (isSelected ? 10.0 : 13.0)
+                let tickW = baseW + (isSelected ? 0 : wave * 0.55)
 
                 let color: Color
                 if isDisabled {
-                    color = Color.secondary.opacity(0.32)
-                } else if isPassed {
-                    let boost = 0.65 + wave * 0.35
-                    color = accentColor.opacity(boost)
-                } else if isRecommended {
-                    color = accentColor.opacity(0.45 + wave * 0.45)
+                    color = isSelected ? Color.secondary.opacity(0.65) : Color.secondary.opacity(0.28)
+                } else if isSelected {
+                    // Selected tick stands out directly as a clean amber/yellow line integrated in the ruler
+                    color = selectionColor
+                } else if isIntegerTick, integerVal == recommendedValue {
+                    color = selectionColor.opacity(0.35 + wave * 0.40)
                 } else {
-                    let baseAlpha = isDark ? 0.28 : 0.24
-                    color = Color.primary.opacity(baseAlpha + wave * 0.45)
+                    let baseAlpha: Double
+                    if !isIntegerTick {
+                        baseAlpha = isDark ? 0.17 : 0.14
+                    } else if (integerVal - range.lowerBound) % majorStep == 0 {
+                        baseAlpha = isDark ? 0.44 : 0.40
+                    } else {
+                        baseAlpha = isDark ? 0.27 : 0.23
+                    }
+                    color = Color.primary.opacity(min(0.92, baseAlpha + wave * 0.48))
                 }
 
                 let rect = CGRect(
@@ -294,31 +307,8 @@ private struct RulerWaveCanvas: View, Animatable {
                     width: tickW,
                     height: tickH
                 )
-                let path = Path(roundedRect: rect, cornerRadius: tickW / 2)
-                context.fill(path, with: .color(color))
+                context.fill(Path(roundedRect: rect, cornerRadius: tickW / 2), with: .color(color))
             }
-
-            // Active mechanical vernier needle
-            let needleH: CGFloat = 28
-            let needleW: CGFloat = 2.6
-            let needleRect = CGRect(
-                x: needleX - needleW / 2,
-                y: baselineY - needleH,
-                width: needleW,
-                height: needleH
-            )
-            let needlePath = Path(roundedRect: needleRect, cornerRadius: needleW / 2)
-            context.fill(needlePath, with: .color(isDisabled ? .secondary : accentColor))
-
-            // Needle top jewel cap
-            let capSize: CGFloat = 6.5
-            let capRect = CGRect(
-                x: needleX - capSize / 2,
-                y: baselineY - needleH - capSize / 2 + 1,
-                width: capSize,
-                height: capSize
-            )
-            context.fill(Path(ellipseIn: capRect), with: .color(isDisabled ? .secondary : accentColor))
         }
     }
 }

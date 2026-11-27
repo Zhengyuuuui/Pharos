@@ -2000,10 +2000,6 @@ final class L10n: ObservableObject {
         en ? "Battery level is above target limit. Hardware charging is inhibited and Mac runs on adapter power. Battery will cap at limit once naturally drained."
            : "当前电量高于设定上限，硬件限充已生效，电脑由外接电源供电。电量自然回落至上限后将自动保持，无需切断电源强行放电以保护电池电芯。"
     }
-    var batterySafeLimitTip: String {
-        en ? "Safe by Design: Pharos uses Apple's native approach, inhibiting charging via hardware SMC registers while keeping the Mac on continuous adapter power (0 mA cell current). It never forcibly cuts adapter power, preventing screen flickering and preserving battery health."
-           : "安全设计：Pharos 采用与 Apple 官方 Tahoe 相同的原生硬件逻辑，仅切断电芯充电回路（直通外接电源供电，零电池损耗），绝不切断外接电源去强行放电，彻底避免屏幕闪烁与电池循环损伤。"
-    }
     func batteryChargingTo(_ target: Int) -> String {
         en ? "Charging to \(target)%" : "正在充电至 \(target)%"
     }
