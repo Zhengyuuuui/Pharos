@@ -54,6 +54,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     /// Real-time unresolved alerts for in-app alert strip display.
     @Published private(set) var activeInAppAlerts: [ActiveAlertBanner] = []
 
+    /// Persistent timeline of recent notifications for the in-app Notification Center.
+    @Published private(set) var history: NotificationHistory = NotificationHistory()
+
     /// Feedback pulse when test notification is triggered.
     @Published private(set) var testNotificationDelivered = false
 
@@ -66,6 +69,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         static let appUpdate = "notifyAppUpdate"
         static let diskThreshold = "notifyDiskThreshold"
         static let migratedV2 = "pharos.notificationsMigratedV2"
+        static let history = "pharos.notificationHistoryV1"
     }
 
     private var state = AlertState()
@@ -115,6 +119,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
         super.init()
 
+        if let data = d.data(forKey: Keys.history),
+           let decoded = try? JSONDecoder().decode(NotificationHistory.self, from: data) {
+            history = decoded
+        }
+
         if !isMigrated {
             d.set(initialMemory, forKey: Keys.memory)
             d.set(initialDisk, forKey: Keys.disk)
@@ -163,6 +172,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         }
 
         UNUserNotificationCenter.current().delegate = self
+        requestIfNeeded()
         refreshAuthorization()
     }
 
@@ -241,9 +251,12 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             diskThreshold: diskThreshold
         )
 
-        // 1. Deliver macOS system notification banners
-        if anyEnabled && !denied {
-            for alert in alerts { deliver(alert) }
+        // 1. Record edge-triggered alerts into the in-app Notification Center & send macOS banners
+        for alert in alerts {
+            recordInHistory(alert)
+            if anyEnabled && !denied {
+                deliver(alert)
+            }
         }
 
         // 2. Compute active in-app alerts
@@ -372,110 +385,205 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         }
     }
 
+    // MARK: - Notification History Center
+
+    func markRead(id: String) {
+        history.markRead(id: id)
+        saveHistory()
+    }
+
+    func markAllRead() {
+        history.markAllRead()
+        saveHistory()
+    }
+
+    func removeHistory(id: String) {
+        history.remove(id: id)
+        saveHistory()
+    }
+
+    func clearHistory() {
+        history.clear()
+        saveHistory()
+    }
+
+    static func sidebarItem(for targetKey: String) -> MainWindowView.SidebarItem {
+        switch targetKey {
+        case "thermals": return .thermals
+        case "systemMemory": return .systemMemory
+        case "diskCleanup": return .diskCleanup
+        case "portsOverview": return .portsOverview
+        case "settings": return .settings
+        default: return .portsOverview
+        }
+    }
+
+    private func recordInHistory(_ alert: AlertState.Alert) {
+        let l10n = L10n.shared
+        let item: NotificationRecord
+        switch alert {
+        case .memoryPressure(let used, let total):
+            item = NotificationRecord(
+                dedupeKey: "memory",
+                title: l10n.notifyMemoryTitle,
+                subtitle: l10n.notifyMemoryBody(ByteFormat.short(used), ByteFormat.short(total)),
+                icon: "memorychip.fill",
+                isCritical: false,
+                targetKey: "systemMemory"
+            )
+        case .diskAlmostFull(let name, let path, let available):
+            item = NotificationRecord(
+                dedupeKey: "disk:\(path)",
+                title: l10n.notifyDiskTitle(name),
+                subtitle: l10n.notifyDiskBody(ByteFormat.disk(available)),
+                icon: "internaldrive.fill",
+                isCritical: false,
+                targetKey: "diskCleanup"
+            )
+        case .favoriteStopped(let fid, let name, let ports):
+            item = NotificationRecord(
+                dedupeKey: "favorite:\(fid)",
+                title: l10n.notifyExitTitle(name),
+                subtitle: l10n.notifyExitBody(ports.isEmpty ? "—" : ports.map { ":\($0)" }.joined(separator: " ")),
+                icon: "star.slash.fill",
+                isCritical: false,
+                targetKey: "portsOverview"
+            )
+        case .thermalOverheat(let peakCelsius, let culpritName):
+            item = NotificationRecord(
+                dedupeKey: "thermal",
+                title: l10n.notifyThermalTitle,
+                subtitle: l10n.notifyThermalBody("\(Int(peakCelsius.rounded()))°C", culpritName),
+                icon: "thermometer.sun.fill",
+                isCritical: peakCelsius >= 95.0,
+                targetKey: "thermals"
+            )
+        case .daemonBloat(let count, let reclaimableBytes, let topDaemon):
+            item = NotificationRecord(
+                dedupeKey: "bloat",
+                title: l10n.notifyBloatTitle,
+                subtitle: l10n.notifyBloatBody(count, ByteFormat.short(reclaimableBytes), topDaemon),
+                icon: "exclamationmark.triangle.fill",
+                isCritical: false,
+                targetKey: "systemMemory"
+            )
+        }
+        if history.record(item) {
+            saveHistory()
+        }
+    }
+
     // MARK: - Delivery
 
-    private func deliver(_ alert: AlertState.Alert) {
+    private func sendSystemNotification(
+        id: String,
+        title: String,
+        body: String,
+        completion: (@Sendable (Error?) -> Void)? = nil
+    ) {
         guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else {
             return
         }
-        let l10n = L10n.shared
         let content = UNMutableNotificationContent()
-        let id: String
+        content.title = title
+        content.body = body
+        content.sound = .default
+        if #available(macOS 12.0, *) {
+            content.interruptionLevel = .timeSensitive
+        }
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: id, content: content, trigger: nil),
+            withCompletionHandler: completion
+        )
+    }
 
+    private func deliver(_ alert: AlertState.Alert) {
+        let l10n = L10n.shared
         switch alert {
         case .memoryPressure(let used, let total):
             guard memory else { return }
-            content.title = l10n.notifyMemoryTitle
-            content.body = l10n.notifyMemoryBody(ByteFormat.short(used), ByteFormat.short(total))
-            id = "memory"
+            sendSystemNotification(id: "memory", title: l10n.notifyMemoryTitle, body: l10n.notifyMemoryBody(ByteFormat.short(used), ByteFormat.short(total)))
         case .diskAlmostFull(let name, let path, let available):
             guard disk else { return }
-            content.title = l10n.notifyDiskTitle(name)
-            content.body = l10n.notifyDiskBody(ByteFormat.disk(available))
-            id = "disk:" + path
+            sendSystemNotification(id: "disk:\(path)", title: l10n.notifyDiskTitle(name), body: l10n.notifyDiskBody(ByteFormat.disk(available)))
         case .favoriteStopped(let fid, let name, let ports):
             guard favoriteExit else { return }
-            content.title = l10n.notifyExitTitle(name)
-            content.body = l10n.notifyExitBody(ports.isEmpty ? "—" : ports.map { ":\($0)" }.joined(separator: " "))
-            id = "favorite:" + fid
+            sendSystemNotification(
+                id: "favorite:\(fid)",
+                title: l10n.notifyExitTitle(name),
+                body: l10n.notifyExitBody(ports.isEmpty ? "—" : ports.map { ":\($0)" }.joined(separator: " "))
+            )
         case .thermalOverheat(let peakCelsius, let culpritName):
             guard thermal else { return }
-            content.title = l10n.notifyThermalTitle
-            content.body = l10n.notifyThermalBody("\(Int(peakCelsius.rounded()))°C", culpritName)
-            id = "thermal"
+            sendSystemNotification(id: "thermal", title: l10n.notifyThermalTitle, body: l10n.notifyThermalBody("\(Int(peakCelsius.rounded()))°C", culpritName))
         case .daemonBloat(let count, let reclaimableBytes, let topDaemon):
             guard bloat else { return }
-            content.title = l10n.notifyBloatTitle
-            content.body = l10n.notifyBloatBody(count, ByteFormat.short(reclaimableBytes), topDaemon)
-            id = "bloat"
+            sendSystemNotification(id: "bloat", title: l10n.notifyBloatTitle, body: l10n.notifyBloatBody(count, ByteFormat.short(reclaimableBytes), topDaemon))
         }
-
-        content.sound = .default
-        if #available(macOS 12.0, *) {
-            content.interruptionLevel = .timeSensitive
-        }
-
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
 
     public func notifyUpdateAvailable(version: String) {
-        guard appUpdate, !denied else { return }
-        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return }
-
         let l10n = L10n.shared
-        let content = UNMutableNotificationContent()
-        content.title = l10n.notifyUpdateTitle(version)
-        content.body = l10n.notifyUpdateBody(version)
-        content.sound = .default
-        if #available(macOS 12.0, *) {
-            content.interruptionLevel = .timeSensitive
+        if history.record(NotificationRecord(
+            dedupeKey: "update:\(version)",
+            title: l10n.notifyUpdateTitle(version),
+            subtitle: l10n.notifyUpdateBody(version),
+            icon: "sparkles",
+            isCritical: false,
+            targetKey: "settings"
+        ), cooldown: 86_400) {
+            saveHistory()
         }
-
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "update:\(version)", content: content, trigger: nil))
+        guard appUpdate, !denied else { return }
+        sendSystemNotification(id: "update:\(version)", title: l10n.notifyUpdateTitle(version), body: l10n.notifyUpdateBody(version))
     }
 
     public func notifyClamshellAbort(_ reason: ClamshellAbortReason) {
         evaluate()
-        guard !denied else { return }
-        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else { return }
-
         let l10n = L10n.shared
-        let content = UNMutableNotificationContent()
-        content.title = l10n.clamshellAbortBannerTitle
+        let body: String
         switch reason {
         case .thermalRunaway(let c):
-            content.body = l10n.clamshellAbortThermalMsg(Int(c.rounded()))
+            body = l10n.clamshellAbortThermalMsg(Int(c.rounded()))
         case .lowBattery(let p):
-            content.body = l10n.clamshellAbortBatteryMsg(p)
+            body = l10n.clamshellAbortBatteryMsg(p)
         case .heartbeatTimeout:
-            content.body = l10n.clamshellAbortHeartbeatMsg
+            body = l10n.clamshellAbortHeartbeatMsg
         }
-        content.sound = .default
-        if #available(macOS 12.0, *) {
-            content.interruptionLevel = .timeSensitive
+        if history.record(NotificationRecord(
+            dedupeKey: "clamshell-abort:\(body)",
+            title: l10n.clamshellAbortBannerTitle,
+            subtitle: body,
+            icon: "flame.fill",
+            isCritical: true,
+            targetKey: "thermals"
+        ), cooldown: 10) {
+            saveHistory()
         }
-
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "thermal:clamshell-abort", content: content, trigger: nil))
+        guard !denied else { return }
+        sendSystemNotification(id: "thermal:clamshell-abort", title: l10n.clamshellAbortBannerTitle, body: body)
     }
 
     public func sendTestNotification() {
-        guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else {
-            return
-        }
-
         requestIfNeeded()
 
         let l10n = L10n.shared
-        let content = UNMutableNotificationContent()
-        content.title = l10n.testNotificationTitle
-        content.body = l10n.testNotificationBody
-        content.sound = .default
-        if #available(macOS 12.0, *) {
-            content.interruptionLevel = .timeSensitive
+        if history.record(NotificationRecord(
+            dedupeKey: "test:\(UUID().uuidString)",
+            title: l10n.testNotificationTitle,
+            subtitle: l10n.testNotificationBody,
+            icon: "bell.badge.fill",
+            isCritical: false,
+            targetKey: "settings"
+        ), cooldown: 0) {
+            saveHistory()
         }
 
-        let id = "test:\(UUID().uuidString)"
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil)) { [weak self] error in
+        sendSystemNotification(
+            id: "test:\(UUID().uuidString)",
+            title: l10n.testNotificationTitle,
+            body: l10n.testNotificationBody
+        ) { [weak self] error in
             if error == nil {
                 Task { @MainActor in
                     self?.testNotificationDelivered = true
@@ -508,4 +616,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
     private func save(_ value: Bool, _ key: String) { UserDefaults.standard.set(value, forKey: key) }
     private func saveDouble(_ value: Double, _ key: String) { UserDefaults.standard.set(value, forKey: key) }
+    private func saveHistory() {
+        if let data = try? JSONEncoder().encode(history) {
+            UserDefaults.standard.set(data, forKey: Keys.history)
+        }
+    }
 }

@@ -107,3 +107,87 @@ public struct AlertState: Sendable {
         return out
     }
 }
+
+/// Persistent in-app notification event entry, stored in `NotificationHistory` so users
+/// can inspect alerts even after transient pressure or temperature spikes subside.
+public struct NotificationRecord: Identifiable, Equatable, Codable, Sendable {
+    public let id: String
+    public let dedupeKey: String
+    public let title: String
+    public let subtitle: String
+    public let icon: String
+    public let isCritical: Bool
+    public let targetKey: String
+    public let timestamp: Date
+    public var isRead: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        dedupeKey: String,
+        title: String,
+        subtitle: String,
+        icon: String,
+        isCritical: Bool,
+        targetKey: String,
+        timestamp: Date = Date(),
+        isRead: Bool = false
+    ) {
+        self.id = id
+        self.dedupeKey = dedupeKey
+        self.title = title
+        self.subtitle = subtitle
+        self.icon = icon
+        self.isCritical = isCritical
+        self.targetKey = targetKey
+        self.timestamp = timestamp
+        self.isRead = isRead
+    }
+}
+
+/// Pure, bounded event timeline for the in-app Notification Center.
+public struct NotificationHistory: Equatable, Codable, Sendable {
+    public static let maxRecords = 30
+
+    public private(set) var records: [NotificationRecord]
+
+    public init(records: [NotificationRecord] = []) {
+        self.records = Array(records.prefix(Self.maxRecords))
+    }
+
+    public var unreadCount: Int {
+        records.reduce(0) { $0 + ($1.isRead ? 0 : 1) }
+    }
+
+    /// Inserts a new notification at the top unless an identical `dedupeKey` was recorded within `cooldown`.
+    @discardableResult
+    public mutating func record(_ item: NotificationRecord, cooldown: TimeInterval = 180) -> Bool {
+        if let recent = records.first(where: { $0.dedupeKey == item.dedupeKey }),
+           item.timestamp.timeIntervalSince(recent.timestamp) < cooldown {
+            return false
+        }
+        records.insert(item, at: 0)
+        if records.count > Self.maxRecords {
+            records.removeLast(records.count - Self.maxRecords)
+        }
+        return true
+    }
+
+    public mutating func markRead(id: String) {
+        guard let idx = records.firstIndex(where: { $0.id == id }) else { return }
+        records[idx].isRead = true
+    }
+
+    public mutating func markAllRead() {
+        for i in records.indices {
+            records[i].isRead = true
+        }
+    }
+
+    public mutating func remove(id: String) {
+        records.removeAll { $0.id == id }
+    }
+
+    public mutating func clear() {
+        records.removeAll()
+    }
+}

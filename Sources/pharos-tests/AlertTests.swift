@@ -65,4 +65,33 @@ func testAlerts() {
                                     diskThreshold: 0.85),
              [.diskAlmostFull(name: "Macintosh HD", path: "/", available: 12)],
              "custom 85% threshold alerts at 88% full")
+
+    // NotificationHistory tests
+    var hist = NotificationHistory()
+    let t0 = Date(timeIntervalSince1970: 5_000_000)
+    let r1 = NotificationRecord(dedupeKey: "thermal", title: "Hot", subtitle: "88°C", icon: "flame", isCritical: true, targetKey: "thermals", timestamp: t0)
+    expect(hist.record(r1, cooldown: 180), "first record accepted")
+    expectEq(hist.unreadCount, 1, "unreadCount is 1")
+
+    let r1Dup = NotificationRecord(dedupeKey: "thermal", title: "Hot", subtitle: "89°C", icon: "flame", isCritical: true, targetKey: "thermals", timestamp: t0.addingTimeInterval(60))
+    expect(!hist.record(r1Dup, cooldown: 180), "duplicate within cooldown skipped")
+    expectEq(hist.records.count, 1, "still 1 record")
+
+    let r1After = NotificationRecord(dedupeKey: "thermal", title: "Hot", subtitle: "90°C", icon: "flame", isCritical: true, targetKey: "thermals", timestamp: t0.addingTimeInterval(200))
+    expect(hist.record(r1After, cooldown: 180), "after cooldown accepted")
+    expectEq(hist.records.count, 2, "newest inserted first")
+    expectEq(hist.records.first?.subtitle, "90°C", "newest at index 0")
+
+    hist.markRead(id: hist.records[0].id)
+    expectEq(hist.unreadCount, 1, "markRead decrements unreadCount")
+    hist.markAllRead()
+    expectEq(hist.unreadCount, 0, "markAllRead clears all unread")
+
+    // Capping at maxRecords (30)
+    for i in 0..<40 {
+        _ = hist.record(NotificationRecord(dedupeKey: "k:\(i)", title: "T\(i)", subtitle: "S", icon: "bell", isCritical: false, targetKey: "settings", timestamp: t0.addingTimeInterval(Double(i))), cooldown: 0)
+    }
+    expectEq(hist.records.count, NotificationHistory.maxRecords, "history capped at 30 records")
+    hist.clear()
+    expectEq(hist.records.count, 0, "clear empties history")
 }

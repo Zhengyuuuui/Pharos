@@ -384,6 +384,23 @@ final class L10n: ObservableObject {
     var viewDetailsAction: String {
         en ? "View Details" : "立即查看"
     }
+
+    // Notification Center & Floating Pill
+    var notificationCenterTitle: String { en ? "Notification Center" : "通知中心" }
+    var notificationMarkAllRead: String { en ? "Mark All Read" : "全部已读" }
+    var notificationClearAll: String { en ? "Clear" : "清空" }
+    var notificationActiveSection: String { en ? "Active Alerts" : "当前活跃" }
+    var notificationHistorySection: String { en ? "Recent Events" : "历史记录" }
+    var notificationEmptyTitle: String { en ? "All Clear" : "暂无通知" }
+    var notificationEmptySubtitle: String {
+        en ? "System alerts and events will appear here."
+           : "系统预警与关键事件将记录于此。"
+    }
+    func notificationMoreCount(_ n: Int) -> String {
+        en ? "+\(n) more" : "+\(n) 条"
+    }
+    var notificationCollapseStack: String { en ? "Collapse" : "收起" }
+    var notificationJustNow: String { en ? "Just now" : "刚刚" }
     var updateNowAction: String {
         en ? "Update Now" : "立即更新"
     }

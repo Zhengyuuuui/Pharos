@@ -68,44 +68,45 @@ struct MainWindowView: View {
                     )
                     .padding(.trailing, 14) // 14pt 导航与中间区隔离带
 
-                // 2. Detail Canvas (Fluid Flex) with yielding space for notifications
-                VStack(spacing: 0) {
-                    if hasActiveBanner {
-                        topFloatingAlertBanner
-                            .padding(.top, 10)
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 6)
-                            .padding(.trailing, (isWideScreen && !showInspector) ? 46 : 0)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                // 2. Detail Canvas (Fluid Flex) with non-intrusive floating morphing pill overlay
+                detailView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay(alignment: .top) {
+                        FloatingNotificationPillOverlay(
+                            selection: $selection,
+                            dismissedUpdateVersion: $dismissedUpdateVersion
+                        )
+                        .padding(.trailing, !isInspectorVisible ? 68 : 0)
                     }
-
-                    detailView
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(.spring(response: 0.32, dampingFraction: 0.82), value: hasActiveBanner)
-                .animation(.spring(response: 0.32, dampingFraction: 0.82), value: notifier.activeInAppAlerts.first?.id)
-                .animation(.spring(response: 0.32, dampingFraction: 0.82), value: updateStore.availableManifest?.version)
-                .overlay(alignment: .topTrailing) {
-                    if isWideScreen && !showInspector {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.22)) {
-                                showInspector = true
+                    .overlay(alignment: .topTrailing) {
+                        if !isInspectorVisible {
+                            HStack(spacing: 8) {
+                                NotificationBellButton(style: .sidebarCircle) { item in
+                                    withAnimation(.easeInOut(duration: 0.2)) {
+                                        selection = item
+                                    }
+                                }
+                                if isWideScreen && !showInspector {
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.22)) {
+                                            showInspector = true
+                                        }
+                                    } label: {
+                                        Image(systemName: "sidebar.trailing")
+                                            .font(.system(size: 11, weight: .medium))
+                                            .foregroundStyle(PharosColor.textSecondary)
+                                            .frame(width: 32, height: 32)
+                                            .background(Circle().fill(PharosColor.surface))
+                                            .overlay(Circle().strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(l10n.toggleInspector)
+                                }
                             }
-                        } label: {
-                            Image(systemName: "sidebar.trailing")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(PharosColor.textSecondary)
-                                .frame(width: 28, height: 28)
-                                .background(Circle().fill(PharosColor.surface))
-                                .overlay(Circle().strokeBorder(PharosColor.separator.opacity(0.4), lineWidth: 0.5))
+                            .padding(14)
+                            .transition(.opacity)
                         }
-                        .buttonStyle(.plain)
-                        .help(l10n.toggleInspector)
-                        .padding(14)
-                        .transition(.opacity)
                     }
-                }
 
                 // 3. Floating Bento Context Rail (260pt，三维安全隔离区)
                 if isInspectorVisible {
@@ -137,174 +138,6 @@ struct MainWindowView: View {
         .onChange(of: store.lastScan) { _, _ in
             workspaces.recordPorts(workspaces.running(in: store.projects))
         }
-    }
-
-    private var hasActiveBanner: Bool {
-        !notifier.activeInAppAlerts.isEmpty || (updateStore.availableManifest != nil && updateStore.availableManifest?.version != dismissedUpdateVersion)
-    }
-
-    @ViewBuilder
-    private var topFloatingAlertBanner: some View {
-        if let alert = notifier.activeInAppAlerts.first {
-            systemAlertBanner(alert: alert)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .top).combined(with: .opacity),
-                    removal: .opacity.combined(with: .scale(scale: 0.96))
-                ))
-        } else if let manifest = updateStore.availableManifest, manifest.version != dismissedUpdateVersion {
-            updateAlertBanner(manifest: manifest)
-                .transition(.asymmetric(
-                    insertion: .move(edge: .top).combined(with: .opacity),
-                    removal: .opacity.combined(with: .scale(scale: 0.96))
-                ))
-        }
-    }
-
-    private func systemAlertBanner(alert: ActiveAlertBanner) -> some View {
-        let isCritical = alert.level == .critical
-        let tintColor = isCritical ? PharosColor.error : PharosColor.warning
-
-        return HStack(spacing: 10) {
-            Image(systemName: alert.icon)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tintColor)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(tintColor.opacity(0.14)))
-
-            HStack(spacing: 6) {
-                Text(alert.title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PharosColor.textPrimary)
-                    .lineLimit(1)
-
-                Text("·")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-
-                Text(alert.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(PharosColor.textSecondary)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selection = alert.targetItem
-                }
-            } label: {
-                Text(l10n.viewDetailsAction)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(tintColor)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(tintColor.opacity(0.14))
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(tintColor.opacity(0.4), lineWidth: 0.5)
-                    )
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                    notifier.dismissInAppAlert(id: alert.id)
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(PharosColor.fill.opacity(0.6)))
-            }
-            .buttonStyle(.plain)
-            .help(l10n.dismissBanner)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(tintColor.opacity(0.4), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-    }
-
-    private func updateAlertBanner(manifest: ReleaseManifest) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(PharosColor.amber)
-                .frame(width: 24, height: 24)
-                .background(Circle().fill(PharosColor.amber.opacity(0.14)))
-
-            HStack(spacing: 6) {
-                Text(l10n.updateAvailable)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(PharosColor.textPrimary)
-                    .lineLimit(1)
-
-                Text("·")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-
-                Text("v\(manifest.version)")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(PharosColor.amber)
-                    .lineLimit(1)
-            }
-
-            Spacer(minLength: 8)
-
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) {
-                    selection = .settings
-                }
-            } label: {
-                Text(l10n.updateNowAction)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(PharosColor.amber)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(
-                        Capsule().fill(PharosColor.amber.opacity(0.14))
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(PharosColor.amber.opacity(0.4), lineWidth: 0.5)
-                    )
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                    dismissedUpdateVersion = manifest.version
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(PharosColor.textTertiary)
-                    .frame(width: 20, height: 20)
-                    .background(Circle().fill(PharosColor.fill.opacity(0.6)))
-            }
-            .buttonStyle(.plain)
-            .help(l10n.dismissBanner)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.regularMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(PharosColor.amber.opacity(0.4), lineWidth: 0.75)
-        )
-        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
     }
 
     private func sidebarIsland(isWideScreen: Bool) -> some View {

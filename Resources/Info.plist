@@ -12,6 +12,7 @@
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSUserNotificationAlertStyle</key><string>banner</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSDocumentsFolderUsageDescription</key><string>Pharos 需要读取文稿目录中的开发项目以分析构建产物与依赖占用。</string>
     <key>NSDesktopFolderUsageDescription</key><string>Pharos 需要读取桌面目录中的开发项目以分析构建产物与依赖占用。</string>

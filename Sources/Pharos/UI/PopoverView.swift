@@ -5,7 +5,6 @@ struct PopoverView: View {
     @EnvironmentObject var store: ProjectStore
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var layoutStore = PopoverLayoutStore.shared
-    @ObservedObject private var notifier = Notifier.shared
     @State private var showSettings = false
     @AppStorage("popoverTab") private var tab: PopoverTab = .projects
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
@@ -29,17 +28,7 @@ struct PopoverView: View {
                     ) : .identity)
             } else {
                 header
-                if !notifier.activeInAppAlerts.isEmpty {
-                    VStack(spacing: 4) {
-                        ForEach(notifier.activeInAppAlerts) { alert in
-                            InAppAlertCard(alert: alert) {
-                                AppDelegate.shared?.showMainWindow(selecting: alert.targetItem)
-                            } onDismiss: {
-                                notifier.dismissInAppAlert(id: alert.id)
-                            }
-                        }
-                    }
-                }
+                PopoverAlertStack()
                 PopoverTabsContent(layout: layoutStore.layout, tab: $tab)
                     .blur(radius: (isBlurActive && isRefreshingBlur) ? 3.5 : 0)
                     .animation(isBlurActive ? .easeInOut(duration: 0.25) : nil, value: isRefreshingBlur)
@@ -76,7 +65,7 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(alignment: .center, spacing: 6) {
             Text(l10n.appTitle)
                 .font(.system(size: 14, weight: .bold))
             Spacer()
@@ -85,6 +74,7 @@ struct PopoverView: View {
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
+            NotificationBellButton(style: .popoverCompact)
         }
     }
 
