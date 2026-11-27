@@ -48,12 +48,12 @@ public struct ClamshellConfig: Equatable, Sendable, Codable {
 /// Pure safety policy for lid-closed keep-awake operation, evaluated every second inside `pharos-fand`.
 public enum ClamshellPolicy {
     public static let defaultThermalAbortCelsius: Double = 86.0
-    public static let minThermalAbortCelsius: Double = 75.0
-    public static let maxThermalAbortCelsius: Double = 94.0
+    public static let minThermalAbortCelsius: Double = 65.0
+    public static let maxThermalAbortCelsius: Double = 110.0
 
     public static let defaultBatteryFloorPercent: Int = 20
     public static let minBatteryFloorPercent: Int = 5
-    public static let maxBatteryFloorPercent: Int = 50
+    public static let maxBatteryFloorPercent: Int = 60
 
     /// Consecutive 1-second ticks at or above `thermalAbortCelsius` required to trigger abort (debounces brief spikes).
     public static let requiredHighTempTicks: Int = 3

@@ -1036,6 +1036,26 @@ final class L10n: ObservableObject {
         en ? "Pharos exited; normal lid-close sleep restored."
            : "Pharos 已退出，已自动恢复系统盒盖休眠。"
     }
+    var clamshellRangeSettingsTitle: String {
+        en ? "Lid-Closed Cutoff Ranges" : "盒盖守护滚轮范围"
+    }
+    var clamshellThermalRangeLabel: String {
+        en ? "Thermal Cutoff Range" : "高温自动休眠范围"
+    }
+    var clamshellThermalRangeHint: String {
+        en ? "Selectable bounds for the thermal wheel (65°C–110°C)"
+           : "自定义高温滚轮可调上下限（硬件安全区间 65°C–110°C）"
+    }
+    var clamshellBatteryRangeLabel: String {
+        en ? "Battery Cutoff Range" : "低电量保护范围"
+    }
+    var clamshellBatteryRangeHint: String {
+        en ? "Selectable bounds for the battery wheel (5%–60%)"
+           : "自定义低电量滚轮可调上下限（安全区间 5%–60%）"
+    }
+    var clamshellRangeReset: String {
+        en ? "Restore Defaults" : "恢复默认"
+    }
 
     // MARK: - Customize popover
 

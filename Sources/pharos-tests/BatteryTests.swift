@@ -386,4 +386,26 @@ func testBatterySystemConflictAndSettling() {
     // 5. Active charging clears conflict from transient reasons
     let activelyCharging = BatteryReading(currentPercent: 76, isCharging: true, notChargingReason: 16777216)
     expectEq(activelyCharging.hasSystemLimitConflict, false, "actively charging does not report conflict")
+
+    // 6. BatteryHealth reconciliation (prevents SMC-inhibit false "Check Battery" at 98%)
+    expectEq(
+        BatteryHealth.resolve(iopsHealth: "Check Battery", iopsCondition: "", permanentFailureStatus: 0, healthPercent: 98),
+        .normal,
+        "SMC inhibit false Check Battery with empty condition & 98% capacity resolves to .normal"
+    )
+    expectEq(
+        BatteryHealth.resolve(iopsHealth: "Check Battery", iopsCondition: "Service Recommended", permanentFailureStatus: 0, healthPercent: 98),
+        .serviceBattery,
+        "explicit BatteryHealthCondition Service Recommended stays .serviceBattery"
+    )
+    expectEq(
+        BatteryHealth.resolve(iopsHealth: "Good", iopsCondition: "", permanentFailureStatus: 1, healthPercent: 95),
+        .serviceBattery,
+        "non-zero PermanentFailureStatus forces .serviceBattery"
+    )
+    expectEq(
+        BatteryHealth.resolve(iopsHealth: "Check Battery", iopsCondition: "", permanentFailureStatus: 0, healthPercent: 74),
+        .serviceBattery,
+        "Check Battery below 80% capacity resolves to .serviceBattery"
+    )
 }

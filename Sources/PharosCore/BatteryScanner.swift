@@ -26,6 +26,9 @@ public enum BatteryScanner {
     /// Reads live battery telemetry from IOKit and AppleSmartBattery.
     public static func read() -> BatteryReading? {
         var reading = BatteryReading()
+        var rawIopsHealth: String? = nil
+        var rawIopsCondition: String? = nil
+        var permanentFailureStatus: Int? = nil
 
         // 1. Read IOPS power sources info
         if let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -47,9 +50,8 @@ public enum BatteryScanner {
                     } else if let time = desc[kIOPSTimeToEmptyKey] as? Int, time > 0 {
                         reading.timeRemainingMinutes = time
                     }
-                    if let health = desc[kIOPSBatteryHealthKey] as? String {
-                        reading.health = BatteryHealth.from(raw: health)
-                    }
+                    rawIopsHealth = desc[kIOPSBatteryHealthKey] as? String
+                    rawIopsCondition = desc["BatteryHealthCondition"] as? String
                     if let opt = desc["Optimized Battery Charging Engaged"] as? Int {
                         reading.optimizedChargingEngaged = (opt != 0)
                     }
@@ -95,6 +97,10 @@ public enum BatteryScanner {
 
                 if let cycles = dict["CycleCount"] as? Int {
                     reading.cycleCount = cycles
+                }
+
+                if let pfs = dict["PermanentFailureStatus"] as? Int {
+                    permanentFailureStatus = pfs
                 }
 
                 if let tempRaw = dict["Temperature"] as? Int {
@@ -150,6 +156,13 @@ public enum BatteryScanner {
                 }
             }
         }
+
+        reading.health = BatteryHealth.resolve(
+            iopsHealth: rawIopsHealth,
+            iopsCondition: rawIopsCondition,
+            permanentFailureStatus: permanentFailureStatus,
+            healthPercent: reading.designCapacity > 0 ? reading.healthPercent : nil
+        )
 
         return reading
     }

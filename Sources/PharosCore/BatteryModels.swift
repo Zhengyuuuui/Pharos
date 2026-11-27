@@ -11,9 +11,44 @@ public enum BatteryHealth: String, Codable, Sendable {
     public static func from(raw: String) -> BatteryHealth {
         let lower = raw.lowercased()
         if lower.contains("normal") || lower.contains("good") { return .normal }
-        if lower.contains("replacesoon") || lower.contains("replace soon") { return .replaceSoon }
-        if lower.contains("replacenow") || lower.contains("replace now") { return .replaceNow }
-        if lower.contains("service") || lower.contains("check battery") { return .serviceBattery }
+        if lower.contains("replacesoon") || lower.contains("replace soon") || lower.contains("fair") { return .replaceSoon }
+        if lower.contains("replacenow") || lower.contains("replace now") || lower.contains("poor") { return .replaceNow }
+        if lower.contains("service") || lower.contains("check battery") || lower.contains("permanent failure") {
+            return .serviceBattery
+        }
+        return .unknown
+    }
+
+    /// Reconciles IOPS health strings against AppleSmartBattery hardware status.
+    /// macOS IOPS temporarily reports `"Check Battery"` for `kIOPSBatteryHealthKey` while
+    /// charging is hardware-inhibited via SMC, even when `BatteryHealthCondition` is empty,
+    /// `PermanentFailureStatus == 0`, and capacity is healthy (>= 80%).
+    public static func resolve(
+        iopsHealth: String?,
+        iopsCondition: String?,
+        permanentFailureStatus: Int?,
+        healthPercent: Int?
+    ) -> BatteryHealth {
+        if let pfs = permanentFailureStatus, pfs != 0 {
+            return .serviceBattery
+        }
+        let cond = iopsCondition?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cond.isEmpty {
+            let parsedCond = from(raw: cond)
+            if parsedCond != .unknown { return parsedCond }
+        }
+        let rawHealth = iopsHealth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !rawHealth.isEmpty {
+            let parsedHealth = from(raw: rawHealth)
+            if parsedHealth == .serviceBattery, cond.isEmpty, (permanentFailureStatus ?? 0) == 0,
+               (healthPercent ?? 100) >= 80 {
+                return .normal
+            }
+            if parsedHealth != .unknown { return parsedHealth }
+        }
+        if let pct = healthPercent {
+            return pct < 80 ? .serviceBattery : .normal
+        }
         return .unknown
     }
 }

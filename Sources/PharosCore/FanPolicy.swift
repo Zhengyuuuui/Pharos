@@ -157,7 +157,7 @@ public enum FanPolicy {
 /// One request line in, one JSON response line out.
 public enum FanProtocol {
     public static let socketPath = "/var/run/pharos-fand.sock"
-    public static let version = 4
+    public static let version = 5
     /// Requests longer than this are rejected unread.
     public static let maxLineBytes = 256
 

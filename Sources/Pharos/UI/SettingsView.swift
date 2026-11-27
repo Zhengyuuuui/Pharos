@@ -308,6 +308,7 @@ struct MainSettingsView: View {
     @ObservedObject private var agentStore = AgentChatStore.shared
     @ObservedObject private var chrome = ChromeStore.shared
     @ObservedObject private var updateStore = UpdateStore.shared
+    @ObservedObject private var fanStore = FanStore.shared
 
     @AppStorage("pharos.gauge3DAcceleration") private var gauge3DAcceleration: Bool = true
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
@@ -629,6 +630,69 @@ struct MainSettingsView: View {
                         }
                     }
                     .onAppear { notifier.refreshAuthorization() }
+                }
+            }
+
+            // 6.5 Lid-Closed Cutoff Ranges
+            VStack(alignment: .leading, spacing: PharosSpacing.s) {
+                HStack {
+                    SettingsSectionHeader(title: l10n.clamshellRangeSettingsTitle, systemImage: "laptopcomputer")
+                    Spacer()
+                    if fanStore.clamshellThermalMin != 78 || fanStore.clamshellThermalMax != 94
+                        || fanStore.clamshellBatteryMin != 10 || fanStore.clamshellBatteryMax != 50 {
+                        Button {
+                            fanStore.clamshellThermalMin = 78
+                            fanStore.clamshellThermalMax = 94
+                            fanStore.clamshellBatteryMin = 10
+                            fanStore.clamshellBatteryMax = 50
+                        } label: {
+                            Text(l10n.clamshellRangeReset)
+                                .font(PharosFont.caption)
+                                .foregroundStyle(PharosColor.accent)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(PharosColor.accent.opacity(0.12)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                PharosCard(padding: 14) {
+                    VStack(spacing: 10) {
+                        PharosSettingRow(
+                            title: l10n.clamshellThermalRangeLabel,
+                            systemImage: "thermometer.medium",
+                            caption: l10n.clamshellThermalRangeHint
+                        ) {
+                            RangeBoundSteppers(
+                                minValue: $fanStore.clamshellThermalMin,
+                                maxValue: $fanStore.clamshellThermalMax,
+                                hardMin: Int(ClamshellPolicy.minThermalAbortCelsius),
+                                hardMax: Int(ClamshellPolicy.maxThermalAbortCelsius),
+                                minSpan: 4,
+                                step: 1,
+                                unit: "°C"
+                            )
+                        }
+
+                        PharosListDivider()
+
+                        PharosSettingRow(
+                            title: l10n.clamshellBatteryRangeLabel,
+                            systemImage: "battery.25",
+                            caption: l10n.clamshellBatteryRangeHint
+                        ) {
+                            RangeBoundSteppers(
+                                minValue: $fanStore.clamshellBatteryMin,
+                                maxValue: $fanStore.clamshellBatteryMax,
+                                hardMin: ClamshellPolicy.minBatteryFloorPercent,
+                                hardMax: ClamshellPolicy.maxBatteryFloorPercent,
+                                minSpan: 5,
+                                step: 1,
+                                unit: "%"
+                            )
+                        }
+                    }
                 }
             }
 
@@ -1414,5 +1478,70 @@ struct ReleaseNotesSheetView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(PharosColor.fill)
         )
+    }
+}
+
+/// Paired min–max compact capsule steppers for customizing wheel threshold ranges safely.
+private struct RangeBoundSteppers: View {
+    @Binding var minValue: Int
+    @Binding var maxValue: Int
+    let hardMin: Int
+    let hardMax: Int
+    let minSpan: Int
+    let step: Int
+    let unit: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            singleStepper(
+                value: $minValue,
+                lowerBound: hardMin,
+                upperBound: maxValue - minSpan
+            )
+
+            Text("–")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(PharosColor.textTertiary)
+
+            singleStepper(
+                value: $maxValue,
+                lowerBound: minValue + minSpan,
+                upperBound: hardMax
+            )
+        }
+    }
+
+    private func singleStepper(value: Binding<Int>, lowerBound: Int, upperBound: Int) -> some View {
+        HStack(spacing: 2) {
+            Button {
+                value.wrappedValue = max(lowerBound, value.wrappedValue - step)
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 20, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value.wrappedValue <= lowerBound)
+
+            Text("\(value.wrappedValue)\(unit)")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(PharosColor.textPrimary)
+                .frame(minWidth: 34)
+
+            Button {
+                value.wrappedValue = min(upperBound, value.wrappedValue + step)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 20, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value.wrappedValue >= upperBound)
+        }
+        .padding(.horizontal, 4)
+        .background(Capsule(style: .continuous).fill(PharosColor.fill))
+        .overlay(Capsule(style: .continuous).strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
     }
 }

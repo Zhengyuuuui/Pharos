@@ -11,6 +11,7 @@ struct MechanicalRulerSlider: View {
     var recommendedValue: Int? = nil
     var unit: String = "%"
     var selectionColor: Color = PharosColor.success
+    var trackHeight: CGFloat = 42
     var isDisabled: Bool = false
     var onScrubChange: ((Int?) -> Void)? = nil
 
@@ -26,7 +27,6 @@ struct MechanicalRulerSlider: View {
     @State private var lastHapticTick: Int? = nil
 
     private let horizontalInset: CGFloat = 14
-    private let trackHeight: CGFloat = 42
     private let labelHeight: CGFloat = 16
 
     private var activeTick: Int {
@@ -237,9 +237,10 @@ private struct RulerWaveCanvas: View, Animatable {
         Canvas { context, size in
             let usableWidth = max(1, size.width - horizontalInset * 2)
             let totalSteps = max(1, range.upperBound - range.lowerBound)
-            let subdivisions = usableWidth >= 400 ? 3 : 2
+            let subdivisions = max(1, min(8, Int((usableWidth / CGFloat(totalSteps) / 4.2).rounded())))
             let totalLines = totalSteps * subdivisions
             let baselineY = trackHeight - 3
+            let scale = min(1.0, max(0.72, trackHeight / 42.0))
             let sigma: CGFloat = 26
 
             // Subtle recessed baseline hairline
@@ -257,19 +258,19 @@ private struct RulerWaveCanvas: View, Animatable {
                 let baseH: CGFloat
                 let baseW: CGFloat
                 if isSelected {
-                    baseH = 22
+                    baseH = 22 * scale
                     baseW = 2.2
                 } else if isIntegerTick && (integerVal - range.lowerBound) % majorStep == 0 {
-                    baseH = 15
+                    baseH = 15 * scale
                     baseW = 1.4
                 } else if isIntegerTick && (integerVal - range.lowerBound) % midStep == 0 {
-                    baseH = 11
+                    baseH = 11 * scale
                     baseW = 1.15
                 } else if isIntegerTick {
-                    baseH = 8
+                    baseH = 8 * scale
                     baseW = 0.95
                 } else {
-                    baseH = 5.5
+                    baseH = 5.5 * scale
                     baseW = 0.85
                 }
 
@@ -277,8 +278,8 @@ private struct RulerWaveCanvas: View, Animatable {
                 let dist = abs(pointerX - tickX)
                 let wave = waveStrength * exp(-(dist * dist) / (2 * sigma * sigma))
 
-                let waveLift = wave * 2.5
-                let tickH = baseH + wave * (isSelected ? 10.0 : 13.0)
+                let waveLift = wave * 2.5 * scale
+                let tickH = baseH + wave * (isSelected ? 10.0 : 13.0) * scale
                 let tickW = baseW + (isSelected ? 0 : wave * 0.55)
 
                 let color: Color

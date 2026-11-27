@@ -279,8 +279,8 @@ struct ClamshellGuardCard: View {
     @ObservedObject private var fan = FanStore.shared
     @ObservedObject private var l10n = L10n.shared
 
-    private let thermalPresets: [Int] = [82, 86, 90]
-    private let batteryPresets: [Int] = [10, 20, 30]
+    @State private var scrubbingThermal: Int? = nil
+    @State private var scrubbingBattery: Int? = nil
 
     private var helperReady: Bool {
         fan.helper == .ready && !fan.helperNeedsUpdate
@@ -372,62 +372,70 @@ struct ClamshellGuardCard: View {
 
                 PharosListDivider()
 
-                // Thermal Cutoff Preset Row
+                // Thermal Cutoff Vertical Clock-Drum Wheel
+                let thermalRange = fan.clamshellThermalMin...fan.clamshellThermalMax
+                let thermalMajor = (thermalRange.upperBound - thermalRange.lowerBound) >= 12 ? 4 : 2
+                let displayedThermal = scrubbingThermal ?? min(max(Int(fan.clamshellThermalAbort.rounded()), thermalRange.lowerBound), thermalRange.upperBound)
                 HStack(spacing: PharosSpacing.s) {
                     Image(systemName: "thermometer.medium")
                         .font(.system(size: 13))
                         .foregroundStyle(PharosColor.textSecondary)
                         .frame(width: 18)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.clamshellThermalAbortLabel)
                             .font(PharosFont.rowLabel)
-                        Text(l10n.clamshellThermalAbortDesc(Int(fan.clamshellThermalAbort.rounded())))
+                        Text(l10n.clamshellThermalAbortDesc(displayedThermal))
                             .font(PharosFont.caption)
                             .foregroundStyle(PharosColor.textSecondary)
                     }
                     Spacer()
-                    HStack(spacing: PharosSpacing.xs) {
-                        ForEach(thermalPresets, id: \.self) { deg in
-                            let active = Int(fan.clamshellThermalAbort.rounded()) == deg
-                            Button("\(deg)°C") {
-                                fan.clamshellThermalAbort = Double(deg)
-                            }
-                            .buttonStyle(active ? .pharosPrimary : .pharos)
-                            .controlSize(.small)
-                        }
-                    }
+                    VerticalMechanicalWheel(
+                        value: Binding(
+                            get: { min(max(Int(fan.clamshellThermalAbort.rounded()), thermalRange.lowerBound), thermalRange.upperBound) },
+                            set: { fan.clamshellThermalAbort = Double($0) }
+                        ),
+                        range: thermalRange,
+                        majorStep: thermalMajor,
+                        unit: "°C",
+                        accentColor: PharosColor.warning,
+                        isDisabled: !helperReady,
+                        onScrubChange: { scrubbingThermal = $0 }
+                    )
                 }
-                .disabled(!helperReady)
                 .opacity(helperReady ? 1.0 : 0.55)
 
                 PharosListDivider()
 
-                // Battery Cutoff Preset Row
+                // Battery Cutoff Vertical Clock-Drum Wheel
+                let batteryRange = fan.clamshellBatteryMin...fan.clamshellBatteryMax
+                let batteryMajor = (batteryRange.upperBound - batteryRange.lowerBound) >= 20 ? 5 : 2
+                let displayedBattery = scrubbingBattery ?? min(max(fan.clamshellBatteryFloor, batteryRange.lowerBound), batteryRange.upperBound)
                 HStack(spacing: PharosSpacing.s) {
                     Image(systemName: "battery.25")
                         .font(.system(size: 13))
                         .foregroundStyle(PharosColor.textSecondary)
                         .frame(width: 18)
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(l10n.clamshellBatteryFloorLabel)
                             .font(PharosFont.rowLabel)
-                        Text(l10n.clamshellBatteryFloorDesc(fan.clamshellBatteryFloor))
+                        Text(l10n.clamshellBatteryFloorDesc(displayedBattery))
                             .font(PharosFont.caption)
                             .foregroundStyle(PharosColor.textSecondary)
                     }
                     Spacer()
-                    HStack(spacing: PharosSpacing.xs) {
-                        ForEach(batteryPresets, id: \.self) { pct in
-                            let active = fan.clamshellBatteryFloor == pct
-                            Button("\(pct)%") {
-                                fan.clamshellBatteryFloor = pct
-                            }
-                            .buttonStyle(active ? .pharosPrimary : .pharos)
-                            .controlSize(.small)
-                        }
-                    }
+                    VerticalMechanicalWheel(
+                        value: Binding(
+                            get: { min(max(fan.clamshellBatteryFloor, batteryRange.lowerBound), batteryRange.upperBound) },
+                            set: { fan.clamshellBatteryFloor = $0 }
+                        ),
+                        range: batteryRange,
+                        majorStep: batteryMajor,
+                        unit: "%",
+                        accentColor: PharosColor.success,
+                        isDisabled: !helperReady,
+                        onScrubChange: { scrubbingBattery = $0 }
+                    )
                 }
-                .disabled(!helperReady)
                 .opacity(helperReady ? 1.0 : 0.55)
             }
         }
