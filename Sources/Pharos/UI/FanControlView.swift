@@ -195,7 +195,7 @@ struct FanControlStatusLine: View {
     }
 }
 
-/// Compact one-click toggle row in the menu-bar popover for Clamshell Agent Guard.
+/// Minimal one-line toggle row in the menu-bar popover for Clamshell Keep Awake.
 struct PopoverClamshellControlRow: View {
     @ObservedObject private var fan = FanStore.shared
     @ObservedObject private var l10n = L10n.shared
@@ -207,14 +207,20 @@ struct PopoverClamshellControlRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: fan.clamshellEnabled ? "shield.lefthalf.filled" : "laptopcomputer")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(fan.clamshellEnabled ? PharosColor.accent : .secondary)
+                Circle()
+                    .fill(fan.clamshellEnabled ? PharosColor.success : PharosColor.textTertiary.opacity(0.45))
+                    .frame(width: 6, height: 6)
 
                 Text(l10n.clamshellPopoverToggle)
                     .font(.system(size: 11, weight: .medium))
 
                 Spacer()
+
+                if fan.clamshellEnabled {
+                    Text("\(Int(fan.clamshellThermalAbort.rounded()))°C · \(fan.clamshellBatteryFloor)%")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
 
                 if helperReady {
                     Toggle("", isOn: Binding(
@@ -231,21 +237,10 @@ struct PopoverClamshellControlRow: View {
                     } label: {
                         Text(l10n.clamshellNeedsHelperHint)
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(PharosColor.warning)
+                            .foregroundStyle(PharosColor.accent)
                     }
                     .buttonStyle(.borderless)
                 }
-            }
-
-            if fan.clamshellEnabled {
-                Text(l10n.clamshellPopoverMeta(
-                    abortC: Int(fan.clamshellThermalAbort.rounded()),
-                    battPct: fan.clamshellBatteryFloor,
-                    proactive: fan.clamshellProactiveFan
-                ))
-                .font(.system(size: 10).monospacedDigit())
-                .foregroundStyle(PharosColor.success)
-                .padding(.leading, 17)
             }
 
             if let abort = fan.lastClamshellAbort {
@@ -253,28 +248,18 @@ struct PopoverClamshellControlRow: View {
                     AppDelegate.shared?.showMainWindow(selecting: .thermals)
                 } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                            .font(.system(size: 10))
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 9))
                         Text(abortSummary(abort))
-                            .font(.system(size: 10, weight: .medium))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
+                            .font(.system(size: 10))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(PharosColor.error)
                 }
                 .buttonStyle(.borderless)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(fan.clamshellEnabled ? PharosColor.accent.opacity(0.08) : PharosColor.fill.opacity(0.35))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(fan.clamshellEnabled ? PharosColor.accent.opacity(0.28) : Color.clear, lineWidth: 1)
-        )
+        .padding(.top, 2)
     }
 
     private func abortSummary(_ abort: ClamshellAbortReason) -> String {
@@ -289,13 +274,13 @@ struct PopoverClamshellControlRow: View {
     }
 }
 
-/// Main Thermals page card: toggle Clamshell Agent Guard & configure sealed-bag thermal redline + battery floor.
+/// Clean macOS Settings-style card for lid-closed operation and hardware cutoffs.
 struct ClamshellGuardCard: View {
     @ObservedObject private var fan = FanStore.shared
     @ObservedObject private var l10n = L10n.shared
 
-    private let thermalChoices: [Int] = [80, 82, 84, 86, 88, 90]
-    private let batteryChoices: [Int] = [10, 15, 20, 30]
+    private let thermalPresets: [Int] = [82, 86, 90]
+    private let batteryPresets: [Int] = [10, 20, 30]
 
     private var helperReady: Bool {
         fan.helper == .ready && !fan.helperNeedsUpdate
@@ -304,29 +289,32 @@ struct ClamshellGuardCard: View {
     var body: some View {
         PharosCard {
             VStack(alignment: .leading, spacing: PharosSpacing.m) {
-                HStack(spacing: PharosSpacing.s) {
-                    Label(l10n.clamshellTitle, systemImage: fan.clamshellEnabled ? "shield.lefthalf.filled" : "laptopcomputer")
-                        .font(PharosFont.rowLabel)
-
-                    if fan.clamshellEnabled {
-                        PharosStatusIndicator(
-                            level: .normal,
-                            text: l10n.clamshellActiveBadge
-                        )
-                    } else {
-                        HStack(spacing: PharosSpacing.xs + 1) {
-                            Image(systemName: "moon.zzz")
-                                .foregroundStyle(PharosColor.textTertiary)
-                            Text(l10n.clamshellInactiveBadge)
-                                .foregroundStyle(PharosColor.textSecondary)
-                        }
-                        .font(PharosFont.caption)
-                        .padding(.horizontal, PharosSpacing.s + 2)
-                        .padding(.vertical, PharosSpacing.xs)
-                        .background(Capsule().fill(PharosColor.fill))
+                // Hero Toggle Header
+                HStack(spacing: PharosSpacing.m) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill((fan.clamshellEnabled ? PharosColor.accent : PharosColor.fill).opacity(fan.clamshellEnabled ? 0.14 : 0.7))
+                            .frame(width: 32, height: 32)
+                        Image(systemName: "laptopcomputer")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(fan.clamshellEnabled ? PharosColor.accent : PharosColor.textSecondary)
                     }
 
-                    Spacer()
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: PharosSpacing.s) {
+                            Text(l10n.clamshellTitle)
+                                .font(PharosFont.rowLabel)
+                            if fan.clamshellEnabled {
+                                PharosTag(text: l10n.clamshellActiveBadge, tint: PharosColor.success)
+                            }
+                        }
+                        Text(l10n.clamshellIntro)
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.textSecondary)
+                            .lineLimit(2)
+                    }
+
+                    Spacer(minLength: PharosSpacing.s)
 
                     if helperReady {
                         Toggle("", isOn: Binding(
@@ -348,11 +336,7 @@ struct ClamshellGuardCard: View {
                             .disabled(fan.busy)
                     }
                 }
-
-                Text(l10n.clamshellIntro)
-                    .font(PharosFont.caption)
-                    .foregroundStyle(PharosColor.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .animation(.easeInOut(duration: 0.2), value: fan.clamshellEnabled)
 
                 if let abort = fan.lastClamshellAbort {
                     PharosBanner(kind: .error, text: abortMessage(abort)) {
@@ -362,81 +346,89 @@ struct ClamshellGuardCard: View {
                     }
                 }
 
-                // Backpack / sealed container thermal suffocation safeguard explanation
-                HStack(alignment: .top, spacing: PharosSpacing.s) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(PharosColor.warning)
+                PharosListDivider()
+
+                // Proactive Fan Cooling Toggle Row
+                HStack(spacing: PharosSpacing.s) {
+                    Image(systemName: "fanblades")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PharosColor.textSecondary)
                         .frame(width: 18)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(l10n.clamshellBagWarningTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                        Text(l10n.clamshellBagWarningBody)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n.clamshellProactiveFanTitle)
+                            .font(PharosFont.rowLabel)
+                        Text(l10n.clamshellProactiveFanDesc)
                             .font(PharosFont.caption)
                             .foregroundStyle(PharosColor.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Toggle("", isOn: $fan.clamshellProactiveFan)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                }
+                .disabled(!helperReady)
+                .opacity(helperReady ? 1.0 : 0.55)
+
+                PharosListDivider()
+
+                // Thermal Cutoff Preset Row
+                HStack(spacing: PharosSpacing.s) {
+                    Image(systemName: "thermometer.medium")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PharosColor.textSecondary)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n.clamshellThermalAbortLabel)
+                            .font(PharosFont.rowLabel)
+                        Text(l10n.clamshellThermalAbortDesc(Int(fan.clamshellThermalAbort.rounded())))
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.textSecondary)
+                    }
+                    Spacer()
+                    HStack(spacing: PharosSpacing.xs) {
+                        ForEach(thermalPresets, id: \.self) { deg in
+                            let active = Int(fan.clamshellThermalAbort.rounded()) == deg
+                            Button("\(deg)°C") {
+                                fan.clamshellThermalAbort = Double(deg)
+                            }
+                            .buttonStyle(active ? .pharosPrimary : .pharos)
+                            .controlSize(.small)
+                        }
                     }
                 }
-                .padding(PharosSpacing.s)
-                .background(
-                    RoundedRectangle(cornerRadius: PharosRadius.small, style: .continuous)
-                        .fill(PharosColor.warning.opacity(0.08))
-                )
+                .disabled(!helperReady)
+                .opacity(helperReady ? 1.0 : 0.55)
 
-                Divider()
+                PharosListDivider()
 
-                // Safety controls
-                VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                    Toggle(isOn: $fan.clamshellProactiveFan) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n.clamshellProactiveFanTitle)
-                                .font(.system(size: 12.5, weight: .medium))
-                            Text(l10n.clamshellProactiveFanDesc)
-                                .font(PharosFont.caption)
-                                .foregroundStyle(PharosColor.textSecondary)
-                        }
+                // Battery Cutoff Preset Row
+                HStack(spacing: PharosSpacing.s) {
+                    Image(systemName: "battery.25")
+                        .font(.system(size: 13))
+                        .foregroundStyle(PharosColor.textSecondary)
+                        .frame(width: 18)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(l10n.clamshellBatteryFloorLabel)
+                            .font(PharosFont.rowLabel)
+                        Text(l10n.clamshellBatteryFloorDesc(fan.clamshellBatteryFloor))
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.textSecondary)
                     }
-                    .toggleStyle(.switch)
-
-                    HStack(alignment: .center) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n.clamshellThermalAbortLabel)
-                                .font(.system(size: 12.5, weight: .medium))
-                            Text(l10n.clamshellThermalAbortDesc(Int(fan.clamshellThermalAbort.rounded())))
-                                .font(PharosFont.caption)
-                                .foregroundStyle(PharosColor.textSecondary)
-                        }
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { Int(fan.clamshellThermalAbort.rounded()) },
-                            set: { fan.clamshellThermalAbort = Double($0) }
-                        )) {
-                            ForEach(thermalChoices, id: \.self) { deg in
-                                Text("\(deg)°C").tag(deg)
+                    Spacer()
+                    HStack(spacing: PharosSpacing.xs) {
+                        ForEach(batteryPresets, id: \.self) { pct in
+                            let active = fan.clamshellBatteryFloor == pct
+                            Button("\(pct)%") {
+                                fan.clamshellBatteryFloor = pct
                             }
+                            .buttonStyle(active ? .pharosPrimary : .pharos)
+                            .controlSize(.small)
                         }
-                        .labelsHidden()
-                        .frame(width: 90)
-                    }
-
-                    HStack(alignment: .center) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n.clamshellBatteryFloorLabel)
-                                .font(.system(size: 12.5, weight: .medium))
-                            Text(l10n.clamshellBatteryFloorDesc(fan.clamshellBatteryFloor))
-                                .font(PharosFont.caption)
-                                .foregroundStyle(PharosColor.textSecondary)
-                        }
-                        Spacer()
-                        Picker("", selection: $fan.clamshellBatteryFloor) {
-                            ForEach(batteryChoices, id: \.self) { pct in
-                                Text("\(pct)%").tag(pct)
-                            }
-                        }
-                        .labelsHidden()
-                        .frame(width: 90)
                     }
                 }
+                .disabled(!helperReady)
+                .opacity(helperReady ? 1.0 : 0.55)
             }
         }
         .onAppear {
