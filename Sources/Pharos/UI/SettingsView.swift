@@ -604,8 +604,8 @@ struct MainSettingsView: View {
                                     unit: "%",
                                     accentColor: PharosColor.accent,
                                     isDisabled: !notifier.memory,
-                                    wheelWidth: 94,
-                                    wheelHeight: 52,
+                                    wheelWidth: 74,
+                                    wheelHeight: 38,
                                     onScrubChange: { scrubbingMemoryThreshold = $0 }
                                 )
 
@@ -627,8 +627,8 @@ struct MainSettingsView: View {
                                     unit: " MB",
                                     accentColor: PharosColor.warning,
                                     isDisabled: !notifier.bloat,
-                                    wheelWidth: 98,
-                                    wheelHeight: 52,
+                                    wheelWidth: 84,
+                                    wheelHeight: 38,
                                     onScrubChange: { scrubbingBloatThreshold = $0 }
                                 )
 
@@ -652,8 +652,8 @@ struct MainSettingsView: View {
                                     unit: "°C",
                                     accentColor: PharosColor.warning,
                                     isDisabled: !notifier.thermal,
-                                    wheelWidth: 94,
-                                    wheelHeight: 52,
+                                    wheelWidth: 74,
+                                    wheelHeight: 38,
                                     onScrubChange: { scrubbingThermalThreshold = $0 }
                                 )
 
@@ -677,8 +677,8 @@ struct MainSettingsView: View {
                                     unit: "%",
                                     accentColor: .teal,
                                     isDisabled: !notifier.disk,
-                                    wheelWidth: 94,
-                                    wheelHeight: 52,
+                                    wheelWidth: 74,
+                                    wheelHeight: 38,
                                     onScrubChange: { scrubbingDiskThreshold = $0 }
                                 )
 
@@ -1608,8 +1608,8 @@ private struct RangeBoundWheels: View {
                 majorStep: majorStep,
                 unit: unit,
                 accentColor: accentColor,
-                wheelWidth: 86,
-                wheelHeight: 50
+                wheelWidth: 72,
+                wheelHeight: 38
             )
 
             Text("–")
@@ -1622,8 +1622,8 @@ private struct RangeBoundWheels: View {
                 majorStep: majorStep,
                 unit: unit,
                 accentColor: accentColor,
-                wheelWidth: 86,
-                wheelHeight: 50
+                wheelWidth: 72,
+                wheelHeight: 38
             )
         }
     }

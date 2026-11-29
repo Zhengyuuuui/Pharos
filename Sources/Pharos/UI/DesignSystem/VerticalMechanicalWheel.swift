@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Compact vertical clock-drum / cylindrical mechanical wheel picker (`94 × 54 pt`).
+/// Compact vertical clock-drum / cylindrical mechanical wheel picker.
 /// Supports smooth trackpad/mouse-wheel scrolling, vertical dragging, +/- edge tapping,
 /// cylindrical 3D falloff, rolling micro-ticks, and trackpad haptic detents.
 struct VerticalMechanicalWheel: View {
@@ -12,8 +12,8 @@ struct VerticalMechanicalWheel: View {
     var unit: String = ""
     var accentColor: Color = PharosColor.accent
     var isDisabled: Bool = false
-    var wheelWidth: CGFloat = 94
-    var wheelHeight: CGFloat = 54
+    var wheelWidth: CGFloat = 82
+    var wheelHeight: CGFloat = 44
     var onScrubChange: ((Int?) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -26,7 +26,9 @@ struct VerticalMechanicalWheel: View {
     @State private var lastHapticTick: Int? = nil
     @State private var scrollCommitTask: Task<Void, Never>? = nil
 
-    private let rowPitch: CGFloat = 18.5
+    private var isCompact: Bool { wheelHeight <= 42 }
+    private var rowPitch: CGFloat { max(13.5, wheelHeight * 0.35) }
+    private var outerCornerRadius: CGFloat { isCompact ? 8 : 10 }
 
     private var effectiveStep: Int { max(1, step) }
 
@@ -40,17 +42,23 @@ struct VerticalMechanicalWheel: View {
 
     var body: some View {
         let centerIdx = displayedContinuousIndex
+        let centerFontSize: CGFloat = isCompact ? 11.5 : 12.5
+        let sideFontSize: CGFloat = isCompact ? 9.5 : 10.5
+        let bandHeight: CGFloat = max(16, wheelHeight * 0.42)
+        let edgePad: CGFloat = isCompact ? 5 : 7
+        let leftSlotWidth: CGFloat = isCompact ? 9 : 11
+        let rightSlotWidth: CGFloat = isCompact ? 6 : 8
 
         ZStack {
             // Recessed cylindrical drum well
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
                 .fill(Color.primary.opacity(colorScheme == .dark ? 0.06 : 0.045))
 
             // Subtle central selection window band
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: isCompact ? 5 : 6, style: .continuous)
                 .fill(accentColor.opacity(isHovering || isDragging ? 0.13 : 0.08))
-                .frame(height: 20)
-                .padding(.horizontal, 4)
+                .frame(height: bandHeight)
+                .padding(.horizontal, isCompact ? 3 : 4)
 
             // Rolling numbers + side mechanical ticks
             ZStack {
@@ -62,19 +70,21 @@ struct VerticalMechanicalWheel: View {
                     let opacity = max(0.0, 1.0 - absDelta * 0.50)
                     let isCenter = absDelta < 0.45
                     let isMajor = (tick - range.lowerBound) % max(effectiveStep, majorStep) == 0
-                    let tickLen: CGFloat = isCenter ? 10 : (isMajor ? 7 : 4.5)
+                    let tickLen: CGFloat = isCompact
+                        ? (isCenter ? 7 : (isMajor ? 5 : 3.5))
+                        : (isCenter ? 9 : (isMajor ? 6.5 : 4))
 
                     HStack(spacing: 0) {
                         // Left edge mechanical drum tick
                         Capsule(style: .continuous)
                             .fill(isCenter ? accentColor : Color.primary.opacity(isMajor ? 0.35 : 0.20))
-                            .frame(width: tickLen, height: isCenter ? 1.8 : 1.0)
-                            .frame(width: 12, alignment: .leading)
+                            .frame(width: tickLen, height: isCenter ? 1.6 : 1.0)
+                            .frame(width: leftSlotWidth, alignment: .leading)
 
                         Spacer(minLength: 2)
 
                         Text("\(tick)\(unit)")
-                            .font(.system(size: isCenter ? 12.5 : 10.5, weight: isCenter ? .bold : .medium).monospacedDigit())
+                            .font(.system(size: isCenter ? centerFontSize : sideFontSize, weight: isCenter ? .bold : .medium).monospacedDigit())
                             .foregroundStyle(isCenter ? accentColor : PharosColor.textSecondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
@@ -84,10 +94,10 @@ struct VerticalMechanicalWheel: View {
                         // Right balancing micro-tick
                         Capsule(style: .continuous)
                             .fill(isCenter ? accentColor.opacity(0.8) : Color.clear)
-                            .frame(width: 6, height: 1.6)
-                            .frame(width: 8, alignment: .trailing)
+                            .frame(width: isCompact ? 4.5 : 5.5, height: 1.4)
+                            .frame(width: rightSlotWidth, alignment: .trailing)
                     }
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, edgePad)
                     .scaleEffect(scale)
                     .opacity(opacity)
                     .rotation3DEffect(
@@ -104,8 +114,8 @@ struct VerticalMechanicalWheel: View {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.0),
-                        .init(color: .black, location: 0.22),
-                        .init(color: .black, location: 0.78),
+                        .init(color: .black, location: isCompact ? 0.18 : 0.22),
+                        .init(color: .black, location: isCompact ? 0.82 : 0.78),
                         .init(color: .clear, location: 1.0),
                     ],
                     startPoint: .top,
@@ -124,7 +134,7 @@ struct VerticalMechanicalWheel: View {
         }
         .frame(width: wheelWidth, height: wheelHeight)
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous)
                 .strokeBorder(
                     isHovering || isDragging
                         ? accentColor.opacity(0.45)
@@ -132,7 +142,7 @@ struct VerticalMechanicalWheel: View {
                     lineWidth: isHovering || isDragging ? 0.85 : 0.5
                 )
         )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: outerCornerRadius, style: .continuous))
         .onHover { hovering in
             withAnimation(.easeOut(duration: 0.15)) {
                 isHovering = hovering
