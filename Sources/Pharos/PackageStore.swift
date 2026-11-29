@@ -173,6 +173,7 @@ final class PackageStore: ObservableObject {
                 self.isScanning = false
                 self.recomputeFilteredCli()
                 self.recomputeFilteredProject()
+                malloc_zone_pressure_relief(nil, 0)
             }
 
             // 第二阶段：后台渐进式回填各项目主依赖目录体积（命中 mtime 缓存时 O(1) 返回）
@@ -201,6 +202,9 @@ final class PackageStore: ObservableObject {
                         self.selectedProjectSummary = updated
                     }
                 }
+            }
+            _ = await MainActor.run {
+                malloc_zone_pressure_relief(nil, 0)
             }
         }
     }

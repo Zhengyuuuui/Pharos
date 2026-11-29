@@ -139,6 +139,8 @@ final class ProjectStore: ObservableObject {
             scheduleTimer()
             BatteryStore.shared.updateVisibility(hasViewers: false)
             FanStore.shared.updateVisibility(hasViewers: false)
+            lastProcesses = []
+            malloc_zone_pressure_relief(nil, 0)
         }
     }
 
@@ -201,7 +203,8 @@ final class ProjectStore: ObservableObject {
             cachedDisabledServices = newDisabled
             lastDisabledServicesQuery = Date()
         }
-        lastProcesses = all
+        // Only retain the full process snapshot list while UI windows/popovers are open.
+        lastProcesses = viewers > 0 ? all : []
         let thermalDiag = ThermalDoctor.diagnose(
             thermals: state.thermals,
             thermalState: state.thermalState,
@@ -248,6 +251,9 @@ final class ProjectStore: ObservableObject {
         let alive = stubborn.intersection(projects.map(\.id))
         if alive != stubborn { stubborn = alive }
         ChromeStore.shared.clearStubborn(keeping: Set(chrome.map(\.id)))
+        if viewers == 0 {
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     func applyMockState(_ mock: ScanState) {

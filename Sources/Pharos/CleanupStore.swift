@@ -156,6 +156,7 @@ final class CleanupStore: ObservableObject {
         aiModels = []
         toolchainItems = []
         report = nil
+        AppLeftoverIconResolver.clearCache()
         malloc_zone_pressure_relief(nil, 0)
     }
 
@@ -532,8 +533,11 @@ final class CleanupStore: ObservableObject {
     private func rescan() async {
         let list = targets
         let sizes = await Task.detached(priority: .utility) {
-            DiskCleaner.sizes(of: list)
+            autoreleasepool {
+                DiskCleaner.sizes(of: list)
+            }
         }.value
         rows = list.map { Row(target: $0, bytes: sizes[$0] ?? 0) }
+        malloc_zone_pressure_relief(nil, 0)
     }
 }

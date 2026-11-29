@@ -17,6 +17,7 @@ struct MainWindowView: View {
     @State private var selection: SidebarItem?
     @State private var dismissedUpdateVersion: String? = nil
     @State private var showNotificationCenter = false
+    @State private var heavyCacheEvictionTask: Task<Void, Never>? = nil
     /// Entry point from the menu-bar popover (e.g. "Disk Cleanup").
     private let initialSelection: SidebarItem?
 
@@ -163,7 +164,30 @@ struct MainWindowView: View {
             store.viewAppeared()
             if selection == nil { selection = initialSelection ?? .portsOverview }
         }
-        .onDisappear { store.viewDisappeared() }
+        .onDisappear {
+            heavyCacheEvictionTask?.cancel()
+            heavyCacheEvictionTask = nil
+            store.viewDisappeared()
+        }
+        .onChange(of: selection) { _, currentSelection in
+            heavyCacheEvictionTask?.cancel()
+            heavyCacheEvictionTask = Task { @MainActor in
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled else { return }
+                if currentSelection != .agentChats,
+                   !agentStore.isScanning,
+                   agentStore.optimizingEntry == nil,
+                   agentStore.relocatingEntry == nil {
+                    agentStore.releaseHeavyCache()
+                }
+                if currentSelection != .packages, !packageStore.isScanning {
+                    packageStore.releaseHeavyCache()
+                }
+                if currentSelection != .diskCleanup, !cleanup.isBusy {
+                    cleanup.releaseHeavyCache()
+                }
+            }
+        }
         .onChange(of: router.request) { _, request in
             guard let request else { return }
             selection = request

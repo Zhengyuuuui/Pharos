@@ -291,16 +291,47 @@ struct AppLeftoverIconView: View {
 
 @MainActor
 enum AppLeftoverIconResolver {
-    private static var cache: [String: (image: NSImage, isFallback: Bool)] = [:]
+    private final class CachedEntry {
+        let image: NSImage
+        let isFallback: Bool
+        init(image: NSImage, isFallback: Bool) {
+            self.image = image
+            self.isFallback = isFallback
+        }
+    }
+
+    private static let cache: NSCache<NSString, CachedEntry> = {
+        let c = NSCache<NSString, CachedEntry>()
+        c.countLimit = 48
+        return c
+    }()
+
+    static func clearCache() {
+        cache.removeAllObjects()
+    }
 
     static func icon(for item: AppLeftoversScanner.LeftoverItem) -> (image: NSImage, isFallback: Bool) {
-        let key = item.bundleId ?? item.appName
-        if let cached = cache[key] {
-            return cached
+        let key = (item.bundleId ?? item.appName) as NSString
+        if let cached = cache.object(forKey: key) {
+            return (cached.image, cached.isFallback)
         }
         let resolved = resolve(for: item)
-        cache[key] = resolved
-        return resolved
+        let downsampled = downsample(resolved.image)
+        cache.setObject(CachedEntry(image: downsampled, isFallback: resolved.isFallback), forKey: key)
+        return (downsampled, resolved.isFallback)
+    }
+
+    private static func downsample(_ source: NSImage, targetSize: NSSize = NSSize(width: 24, height: 24)) -> NSImage {
+        let downsampled = NSImage(size: targetSize)
+        downsampled.lockFocus()
+        source.draw(
+            in: NSRect(origin: .zero, size: targetSize),
+            from: NSRect(origin: .zero, size: source.size),
+            operation: .copy,
+            fraction: 1.0
+        )
+        downsampled.unlockFocus()
+        return downsampled
     }
 
     private static func resolve(for item: AppLeftoversScanner.LeftoverItem) -> (image: NSImage, isFallback: Bool) {

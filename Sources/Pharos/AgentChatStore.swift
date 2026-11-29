@@ -250,6 +250,7 @@ final class AgentChatStore: ObservableObject {
                 guard let self else { return }
                 self.entries = results
                 self.isScanning = false
+                malloc_zone_pressure_relief(nil, 0)
             }
         }
     }
@@ -352,6 +353,7 @@ final class AgentChatStore: ObservableObject {
         compactionResult = nil
         backupsForOptimizing = []
         missingProjects = []
+        filteredEntries = []
         malloc_zone_pressure_relief(nil, 0)
     }
 

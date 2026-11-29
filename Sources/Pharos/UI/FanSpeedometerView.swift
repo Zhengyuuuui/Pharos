@@ -161,14 +161,26 @@ private struct FanSpeedometerNeedle: View {
     }
 }
 
-// MARK: - Pre-Rasterized Static Dial Face (Cached on GPU via drawingGroup)
+private struct OptionalDrawingGroupModifier: ViewModifier {
+    let enabled: Bool
+    func body(content: Content) -> some View {
+        if enabled {
+            content.drawingGroup()
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Pre-Rasterized Static Dial Face (Cached on GPU via drawingGroup when 3D motion active)
 private struct StaticDialFace: View, Equatable {
     let minRPM: Int
     let maxRPM: Int
     let side: CGFloat
+    let useMetalCache: Bool
 
     static func == (lhs: StaticDialFace, rhs: StaticDialFace) -> Bool {
-        lhs.minRPM == rhs.minRPM && lhs.maxRPM == rhs.maxRPM && abs(lhs.side - rhs.side) < 0.5
+        lhs.minRPM == rhs.minRPM && lhs.maxRPM == rhs.maxRPM && lhs.useMetalCache == rhs.useMetalCache && abs(lhs.side - rhs.side) < 0.5
     }
 
     private var scale: FanGaugeScale {
@@ -234,7 +246,7 @@ private struct StaticDialFace: View, Equatable {
             dialGraduations(radius: gradRadius)
         }
         .frame(width: side, height: side)
-        .drawingGroup()
+        .modifier(OptionalDrawingGroupModifier(enabled: useMetalCache))
     }
 
     @ViewBuilder
@@ -377,8 +389,8 @@ public struct FanSpeedometerDialView: View {
                 let radius = side / 2
 
                 ZStack {
-                    // 1–3 & 5. Pre-Rasterized Static Dial Face (80+ ticks & arcs cached in a single GPU texture)
-                    StaticDialFace(minRPM: fan.minRPM, maxRPM: fan.maxRPM, side: side)
+                    // 1–3 & 5. Pre-Rasterized Static Dial Face (cached on GPU when 3D motion active)
+                    StaticDialFace(minRPM: fan.minRPM, maxRPM: fan.maxRPM, side: side, useMetalCache: is3DActive)
                         .equatable()
 
                     // 4. Dynamic Speed Ribbon (Smooth CoreAnimation trim, zero CPU blur)
