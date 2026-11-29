@@ -206,7 +206,9 @@ public enum ThermalDoctor {
         // 2. Apple Silicon Silent Fan Curve Delay (Silent Fan Lag)
         var fanLagDetected = false
         if let fans = thermals?.fans, !fans.isEmpty {
-            let allStoppedOrLow = fans.allSatisfy { $0.actualRPM == 0 || $0.actualRPM < 1500 }
+            let allStoppedOrLow = fans.allSatisfy {
+                $0.actualRPM == 0 || $0.actualRPM < 1500 || ($0.minRPM > 0 && $0.actualRPM <= $0.minRPM + 150 && $0.fraction < 0.45)
+            }
             if (chipPeak ?? 0) >= 75.0 && allStoppedOrLow {
                 fanLagDetected = true
                 reasons.append(ThermalReason(

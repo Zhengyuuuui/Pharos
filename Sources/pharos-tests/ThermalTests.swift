@@ -8,6 +8,7 @@ func testSMCCodec() {
     expectEq(SMCCodec.bytes(2317), [0x00, 0xD0, 0x10, 0x45], "float → bytes")
     expectEq(SMCCodec.float(SMCCodec.bytes(6800)), 6800, "float round-trip")
     expectEq(SMCCodec.ioft([0x00, 0x80, 0x2D, 0x00, 0, 0, 0, 0]), 45.5, "ioft 16.16")
+    expectEq(SMCCodec.fpe2([0x1A, 0x90]), 1700.0, "fpe2 14.2 fixed point (1700 RPM)")
     expectEq(SMCCodec.float([1, 2, 3]), nil, "wrong size → nil")
 }
 
@@ -159,5 +160,26 @@ func testFanGaugeScale() {
     expectEq(scale.mediumTicks.count, 7, "7 medium ticks: 500 to 6500")
     expectEq(scale.minorTicksCount, 70, "70 minor ticks at 100-rpm increments")
     expectEq(scale.minorTickRPM(at: 10), 1000, "minor tick index 10 is 1000 RPM")
+
+    // Single-fan / desktop Mac RPM ranges (Mac mini ~1700-4900, Mac Studio ~1300-3500)
+    let miniScale = FanGaugeScale(minRPM: 1700, maxRPM: 4900)
+    expectEq(miniScale.maxScale, 5000, "Mac mini 4900 maxRPM scales dial to 5000")
+    expectEq(miniScale.fraction(for: 4900), 0.98, "4900 RPM reaches 98% of Mac mini dial")
+    let studioScale = FanGaugeScale(minRPM: 1300, maxRPM: 3500)
+    expectEq(studioScale.maxScale, 4000, "Mac Studio 3500 maxRPM scales dial to 4000")
+    expectEq(studioScale.redlineRPM, 2900, "Mac Studio redline at 85% of 3500 = 2900 RPM")
+
+    // Single-fan desktop silent lag detection (Mac mini pinned at 1700 RPM min while hot)
+    let miniThermals = ThermalSnapshot(
+        fans: [FanReading(index: 0, actualRPM: 1720, targetRPM: 1700, minRPM: 1700, maxRPM: 4900, mode: .system)],
+        groups: [.cpu: 82.0, .gpu: 70.0]
+    )
+    let miniReport = ThermalDoctor.diagnose(
+        thermals: miniThermals,
+        thermalState: .fair,
+        processes: [],
+        battery: nil
+    )
+    expectEq(miniReport.isFanLagging, true, "desktop Mac mini fan pinned near 1700 RPM min at 82°C flags fan lag")
 }
 

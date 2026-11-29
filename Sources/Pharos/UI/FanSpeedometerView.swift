@@ -334,7 +334,7 @@ public struct FanSpeedometerDialView: View {
     }
 
     private var effectiveFraction: Double {
-        is3DActive ? scale.fraction(for: currentRPM) : fan.fraction
+        scale.fraction(for: effectiveRPM)
     }
 
     private var effectiveRedline: Bool {
@@ -650,6 +650,7 @@ public struct FanSpeedometerDialView: View {
 public struct FanSpeedometerClusterView: View {
     @EnvironmentObject var store: ProjectStore
     @ObservedObject private var fanStore = FanStore.shared
+    @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var l10n = L10n.shared
     @AppStorage("pharos.fanViewMode") private var viewMode: String = "gauge"
     @AppStorage("pharos.gauge3DAcceleration") private var gauge3DAcceleration: Bool = true
@@ -828,8 +829,21 @@ public struct FanSpeedometerClusterView: View {
                             )
                             .frame(maxWidth: .infinity)
                         }
+                    } else if fans.count == 1, let soleFan = fans.first {
+                        // Single-Fan Cockpit (Mac mini, 13"/14" base MacBook Pro, single-fan iMac)
+                        HStack(alignment: .center, spacing: 16) {
+                            FanSpeedometerDialView(
+                                fan: soleFan,
+                                count: 1,
+                                targetRPM: targetRPM(for: soleFan)
+                            )
+                            .frame(maxWidth: .infinity)
+
+                            singleFanTelemetryPanel(fan: soleFan)
+                                .frame(width: 210)
+                        }
                     } else {
-                        // Single Cockpit Speedometer Pod
+                        // Multi-Fan Cockpit (3+ fans)
                         HStack(spacing: 14) {
                             ForEach(fans) { f in
                                 FanSpeedometerDialView(
@@ -893,23 +907,82 @@ public struct FanSpeedometerClusterView: View {
 
             // Live Peak Temperature Core
             if let temp = peakTemp {
-                VStack(spacing: 3) {
-                    Text(l10n.peakCoreTemp)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                    Text(String(format: "%.0f°C", temp))
-                        .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(ThermalStyle.color(temp))
-                    Label(l10n.thermalStateName(store.thermalState), systemImage: "thermometer.medium")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(ThermalStyle.stateColor(store.thermalState))
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 10)
-                .frame(maxWidth: .infinity)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+                peakCoreTelemetryCard(temp: temp)
             }
         }
+    }
+
+    // MARK: - Single-Fan Cockpit Companion Panel (Mac mini / single-fan MacBook Pro)
+    @ViewBuilder
+    private func singleFanTelemetryPanel(fan: FanReading) -> some View {
+        let peakTemp = store.thermals?.peakChipTemperature
+        let powerSummary = SystemPowerSummary.evaluate(thermals: store.thermals, battery: battery.reading)
+        let manualTarget = targetRPM(for: fan)
+
+        VStack(spacing: 10) {
+            if let temp = peakTemp {
+                peakCoreTelemetryCard(temp: temp)
+            }
+
+            if let watts = powerSummary.systemWatts {
+                VStack(spacing: 3) {
+                    Text(l10n.systemPowerTileTitle)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(String(format: "%.1f W", watts))
+                        .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
+                    Text(l10n.powerFlowBadge(powerSummary.powerFlow, hasBattery: powerSummary.hasBattery))
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 10)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+            }
+
+            VStack(spacing: 4) {
+                Text(l10n.fanDutyCycle)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text("\(Int((fan.fraction * 100).rounded()))%")
+                    .font(.system(size: 17, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(fan.actualRPM == 0 ? .secondary : .primary)
+                if let target = manualTarget, fan.mode == .manual {
+                    Text("\(l10n.fanTargetSpeed): \(target) rpm")
+                        .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.orange)
+                } else {
+                    Text(l10n.fanRange(fan.minRPM, fan.maxRPM))
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        }
+    }
+
+    @ViewBuilder
+    private func peakCoreTelemetryCard(temp: Double) -> some View {
+        VStack(spacing: 3) {
+            Text(l10n.peakCoreTemp)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(String(format: "%.0f°C", temp))
+                .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(ThermalStyle.color(temp))
+            Label(l10n.thermalStateName(store.thermalState), systemImage: "thermometer.medium")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(ThermalStyle.stateColor(store.thermalState))
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
     }
 }
 

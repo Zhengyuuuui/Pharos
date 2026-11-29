@@ -87,7 +87,10 @@ struct FanControlCard: View {
                         VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                             HStack(spacing: PharosSpacing.s) {
                                 Slider(
-                                    value: Binding(get: { Double(fan.fixedRPM) }, set: { fan.fixedRPM = Int($0 / 100) * 100 }),
+                                    value: Binding(
+                                        get: { Double(fan.fixedRPM) },
+                                        set: { fan.fixedRPM = min(max(Int(($0 / 100).rounded()) * 100, minRPM), maxRPM) }
+                                    ),
                                     in: Double(minRPM)...Double(maxRPM),
                                     onEditingChanged: { isEditing in
                                         if !isEditing {

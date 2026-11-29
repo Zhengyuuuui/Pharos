@@ -871,6 +871,7 @@ final class L10n: ObservableObject {
     var fansTitle: String { en ? "Fans" : "风扇" }
     var temperaturesTitle: String { en ? "Temperatures" : "温度" }
     func fanName(_ i: Int, of count: Int) -> String {
+        if count == 1 { return en ? "Primary Fan" : "主风扇" }
         if count == 2 { return en ? (i == 0 ? "Left fan" : "Right fan") : (i == 0 ? "左风扇" : "右风扇") }
         return en ? "Fan \(i + 1)" : "风扇 \(i + 1)"
     }

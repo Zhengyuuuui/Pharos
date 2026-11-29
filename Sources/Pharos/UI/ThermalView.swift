@@ -71,10 +71,9 @@ struct PopoverThermalSection: View {
                     }
                 }
                 FanControlStatusLine()
-                if FanStore.shared.clamshellEnabled || FanStore.shared.lastClamshellAbort != nil {
+                if BatteryStore.shared.reading.hasBattery {
                     PopoverClamshellControlRow()
                 }
-                PopoverClamshellControlRow()
             }
         }
     }
@@ -119,7 +118,9 @@ struct ThermalView: View {
 
                 FanControlCard()
 
-                ClamshellGuardCard()
+                if battery.reading.hasBattery {
+                    ClamshellGuardCard()
+                }
 
                 PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {
                     LazyVGrid(
@@ -139,7 +140,9 @@ struct ThermalView: View {
 
                 ThermalDiagnosticsSection()
             } else {
-                ClamshellGuardCard()
+                if battery.reading.hasBattery {
+                    ClamshellGuardCard()
+                }
 
                 if powerSummary.systemWatts != nil {
                     PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {

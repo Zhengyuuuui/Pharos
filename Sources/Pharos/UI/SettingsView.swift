@@ -309,6 +309,7 @@ struct MainSettingsView: View {
     @ObservedObject private var chrome = ChromeStore.shared
     @ObservedObject private var updateStore = UpdateStore.shared
     @ObservedObject private var fanStore = FanStore.shared
+    @ObservedObject private var battery = BatteryStore.shared
 
     @AppStorage("pharos.gauge3DAcceleration") private var gauge3DAcceleration: Bool = true
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
@@ -730,8 +731,9 @@ struct MainSettingsView: View {
                 }
             }
 
-            // 6.5 Lid-Closed Guard Ranges (auto-saved)
-            VStack(alignment: .leading, spacing: PharosSpacing.s) {
+            // 6.5 Lid-Closed Guard Ranges (MacBooks with battery & lid only; auto-saved)
+            if battery.reading.hasBattery {
+                VStack(alignment: .leading, spacing: PharosSpacing.s) {
                 HStack(spacing: PharosSpacing.s) {
                     SettingsSectionHeader(title: l10n.clamshellRangeSettingsTitle, systemImage: "laptopcomputer")
 
@@ -802,6 +804,7 @@ struct MainSettingsView: View {
                         }
                     }
                 }
+            }
             }
 
             // 7. Chromium Browsers (Globe Americas icon)

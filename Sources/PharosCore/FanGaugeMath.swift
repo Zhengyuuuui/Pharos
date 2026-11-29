@@ -23,9 +23,9 @@ public struct FanGaugeScale: Sendable, Hashable, Equatable {
         self.startAngle = startAngle
         self.sweepAngle = sweepAngle
 
-        // Round maxScale up to the nearest 1000 RPM (minimum 6000)
+        // Round maxScale up to the nearest 1000 RPM (minimum 3000 so Mac Studio / Mac mini fill the dial)
         let roundedK = Int(ceil(Double(safeMax) / 1000.0)) * 1000
-        self.maxScale = max(6000, roundedK)
+        self.maxScale = max(3000, roundedK)
 
         // Redline zone begins at 85% of maxRPM or at least maxRPM - 1200
         let redlineRaw = max(Int(Double(safeMax) * 0.85 / 100.0) * 100, safeMax - 1200)

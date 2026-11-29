@@ -114,8 +114,16 @@ public enum SMCCodec {
         switch v.type {
         case "flt ": return float(v.bytes)
         case "ioft": return ioft(v.bytes)
+        case "fpe2": return fpe2(v.bytes)
         default: return nil
         }
+    }
+
+    /// `fpe2`: big-endian 14.2 unsigned fixed point (Intel Mac mini / T2 Macs on macOS 14+).
+    public static func fpe2(_ bytes: [UInt8]) -> Float? {
+        guard bytes.count >= 2 else { return nil }
+        let raw = (UInt16(bytes[0]) << 8) | UInt16(bytes[1])
+        return Float(raw) / 4.0
     }
 
     /// `ioft`: little-endian 16.16 fixed point in the first 4 of 8 bytes (M5 GPU sensors).
