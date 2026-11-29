@@ -8,6 +8,7 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 ---
 
 ## 目录 / Quick Links
+- [v3.3.0 (2026-11-29)](#v330--2026-11-29) — Decoupled Sidebar, Live System Power & Single-Fan Adaptation, Vertical Clock-Drum Wheels, Configurable Alert Thresholds & 48% Memory Footprint Reduction / 主侧边栏解耦、整机实时功耗与单风扇适配、垂直时钟滚轮、全指标可调阈值与 48% 内存压降
 - [v3.2.0 (2026-11-07)](#v320--2026-11-07) — Spotlight Node Popover, Active Concurrency Ping, In-App Edge Self-Update & Slim Scroller / Spotlight 风格出口节点选择浮窗、并发主动测速刷新、边缘自更新与极窄滚动条降噪
 - [v3.1.0 (2026-11-05)](#v310--2026-11-05-official-release--官方正式版) — Official Release: Memory Bloat Doctor & Daemon Governance (`Not Launch`), Fan Cockpit GPU Optimization & Adaptive Light/Dark App Icon / 官方正式版发布：内存膨胀体检与系统守护进程永久禁用治理、风扇座舱 GPU 降载优化与深浅色图标自动切换
 - [v3.0 (2026-10-24)](#v30--2026-10-24-0840) — Global Design System Overhaul, Domain-Categorized Pure Sidebar & Adaptive Anti-Squeezing Popover Customizer / 全局设计系统规范落地、领域分类纯净侧边栏与自适应防挤压小组件布局
@@ -22,6 +23,42 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 - [v2.1 (2026-10-13)](#v21--2026-10-13-1327) — SMC Fans & Temperature / SMC 风扇与温度监控
 - [v2.0 (2026-10-13)](#v20--2026-10-13-1233) — Multi-Chromium Browser Instances / 多 Chromium 浏览器实例管理
 - [Earlier Versions (2026-10-10 ~ 2026-10-13)](#2026-10-13--disk-usage--browser-favorites--磁盘用量与浏览器收藏)
+
+---
+
+### v3.3.0 — 2026-11-29
+
+> Author / 作者：zys
+
+**English**
+- **Decoupled Sidebar Navigation & Text Truncation Fix**:
+  - Split `Power & Thermals` into dedicated first-class `Battery & Charging` and `Fans & Temperature` sidebar rows, flattening page depth and eliminating 236pt sidebar label truncation.
+- **CPU Heat Diagnostics & Whole-Machine Power Telemetry**:
+  - Integrated live high-CPU / orphaned process diagnostics (`CPUDoctor` with port immunity and EMA smoothing) directly inside `Fans & Temperature`.
+  - Completed the 8-tile (`4×2`) **Temperatures** grid with the 8th tile for **System Power** (AppleSMC `PSTR` + `PowerTelemetryData.SystemLoad`), displaying live wattage (`W`), equivalent battery drain (`%/h`), and click-to-inspect energy runtime details.
+- **Native Single-Fan & Desktop Mac Adaptation (Mac mini / Mac Studio / Base 13"–14" MacBook Pro)**:
+  - Added a symmetric single-fan cockpit pairing the Primary Fan speedometer dial with peak core temp, whole-machine power, and duty-cycle telemetry; lowered `FanGaugeScale` floor to `3000 RPM`, added `fpe2` SMC float decoding, and automatically hides battery/clamshell controls on batteryless desktop Macs.
+- **Vertical Clock-Drum Wheels, Configurable Alert Thresholds & Lid-Closed Guard Ranges**:
+  - Added `VerticalMechanicalWheel` pickers across `Fans & Temperature` and `Settings → Notifications` / `Lid-Closed Guard Ranges` (with auto-save feedback), allowing users to customize alert thresholds for **Memory (`60%–95%`)**, **Daemon Bloat (`200–2000 MB`)**, **Chip Temp (`65°C–105°C`)**, and **Disk (`65%–98%`)**.
+- **Micro SF Symbol Status Bar, Zero-Emoji HIG Polish & Fan Daemon v3**:
+  - Replaced letter labels in the menu bar with composite micro SF Symbols, purged scattered emojis across views and notifications, and upgraded `pharos-fand` to protocol v3 with RunLoop `.common` heartbeats and sleep/wake recovery.
+- **Deep Memory Footprint Compression**:
+  - Zero-heap `ProcessScanner` socket parsing, off-tab 30s heavy cache eviction (`AgentChatStore`, `PackageStore`, `CleanupStore`), bounded `24×24` icon caching, and `malloc_zone_pressure_relief` (`169 MB → 88 MB` live footprint, `1524` test assertions passing).
+
+**简体中文**
+- **主侧边栏解耦与文字防截断重构**：
+  - 将「电源与散热」拆分为独立的 **「电池与充电」** 与 **「风扇与温度」** 顶层导航项，扁平化层级并彻底解决 236pt 侧边栏文字截断问题。
+- **闭环 CPU 异常发热排查与第 8 块「整机功耗」磁贴**：
+  - 在「风扇与温度」集成实时 CPU 高负荷与失控孤儿进程排查（支持端口豁免与 EMA 平滑）；
+  - 在「温度」4×2 网格末尾补齐第 8 块 **「整机功耗」** 磁贴（AppleSMC `PSTR` + `PowerTelemetryData`），统一 8 格尺寸与排版，展示实时功率（W）、等效耗电速率（`%/时`）及点击展开详情。
+- **单风扇与桌面 Mac 原生适配**：
+  - 为 `Mac mini` / `Mac Studio` / 单风扇 `MacBook Pro` 打造单风扇对称驾驶舱，表盘刻度下探至 `3000 RPM` 并新增 `fpe2` 解码；无电池桌面端自动隐藏盒盖/电池控制项。
+- **垂直时钟滚轮、全指标可调阈值与「盒盖守护范围」自动保存**：
+  - 在「设置 → 通知」与「盒盖守护范围」全面接入紧凑版垂直机械时钟滚轮，支持自由调节内存（`60%–95%`）、守护进程膨胀（`200–2000 MB`）、芯片高温（`65°C–105°C`）与磁盘（`65%–98%`）阈值，修复范围保存与切页提交问题并增加「已自动保存」提示。
+- **菜单栏微缩符号合成渲染、全库无 Emoji 净化与风扇驱动 v3**：
+  - 菜单栏改用单张高 DPI 微缩 SF Symbols 合成渲染；全库清除随意 Emoji；`pharos-fand` 升级至 v3 协议并加固 `.common` RunLoop 心跳与休眠唤醒恢复。
+- **深度内存架构压缩（实测 Footprint `169 MB → 88 MB`）**：
+  - `ProcessScanner` 栈缓冲零堆分配重构、重型页面切离 30 秒自动释放缓存、图标有界降采样与扫描后主动 `malloc_zone_pressure_relief` 归还堆页；全库 **1524 项单元测试全部通过**。
 
 ---
 

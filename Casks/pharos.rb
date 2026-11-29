@@ -1,6 +1,6 @@
 cask "pharos" do
-  version "3.2.0"
-  sha256 "dd678c6eb2367616057948c7ed63a14df4df5ae1b016790ca4699a6925f3c857"
+  version "3.3.0"
+  sha256 "539bb6f307a63f9029324fa165d899c74120ae9fee0f497855fce8c32f99e979"
 
   url "https://github.com/Zhengyuuuui/Pharos/releases/download/v#{version}/Pharos-#{version}.dmg"
   name "Pharos"
