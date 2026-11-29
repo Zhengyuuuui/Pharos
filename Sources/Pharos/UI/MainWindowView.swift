@@ -296,12 +296,13 @@ struct MainWindowView: View {
             let thermals = store.thermals
             let thermalAlert = notifier.activeInAppAlerts.first(where: { $0.id == "thermal" })
             let chipTemp = thermals?.peakChipTemperature
-            let isThermalAlert = (thermalAlert != nil) || ((chipTemp ?? 0) >= AlertState.thermalTriggerCelsius)
+            let isThermalAlert = (thermalAlert != nil) || ((chipTemp ?? 0) >= notifier.thermalThreshold)
+            let criticalTemp = max(95.0, notifier.thermalThreshold + 5.0)
             let thermalBadgeColor: Color? = {
                 if let temp = chipTemp {
                     if isThermalAlert {
-                        return (thermalAlert?.level == .critical || temp >= 95.0) ? PharosColor.error : PharosColor.warning
-                    } else if temp >= 80.0 {
+                        return (thermalAlert?.level == .critical || temp >= criticalTemp) ? PharosColor.error : PharosColor.warning
+                    } else if temp >= max(70.0, notifier.thermalThreshold - 5.0) {
                         return ThermalStyle.color(temp)
                     }
                 }
@@ -309,7 +310,7 @@ struct MainWindowView: View {
             }()
             let thermalBadgeIcon: String? = {
                 if let temp = chipTemp, isThermalAlert {
-                    return temp >= 95.0 ? "flame.fill" : "thermometer.sun.fill"
+                    return temp >= criticalTemp ? "flame.fill" : "thermometer.sun.fill"
                 }
                 return nil
             }()

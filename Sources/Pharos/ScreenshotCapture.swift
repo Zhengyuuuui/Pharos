@@ -581,7 +581,8 @@ enum ScreenshotCapture {
                 .battery: 28.2,
                 .power: 41.0,
                 .ambient: 34.0
-            ]
+            ],
+            systemPowerWatts: 48.6
         )
 
         // 7. Memory Doctor Daemon Bloat

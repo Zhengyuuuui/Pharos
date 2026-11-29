@@ -66,6 +66,46 @@ func testAlerts() {
              [.diskAlmostFull(name: "Macintosh HD", path: "/", available: 12)],
              "custom 85% threshold alerts at 88% full")
 
+    // Custom memory, thermal, and daemon bloat thresholds
+    var customMemoryState = AlertState()
+    let mem80NormalPressure = SystemMemoryStats(total: 100, appMemory: 70, wired: 10, compressed: 0, cachedFiles: 0, pressure: .normal)
+    let mem72NormalPressure = SystemMemoryStats(total: 100, appMemory: 62, wired: 10, compressed: 0, cachedFiles: 0, pressure: .normal)
+    expectEq(customMemoryState.update(memory: mem80NormalPressure, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                      memoryThreshold: 0.80),
+             [.memoryPressure(used: 80, total: 100)],
+             "custom 80% memory threshold alerts even when macOS pressure is normal")
+    expectEq(customMemoryState.update(memory: mem72NormalPressure, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                      memoryThreshold: 0.80),
+             [], "72% is below 75% hysteresis clear limit → clears without re-alert")
+    expectEq(customMemoryState.update(memory: mem80NormalPressure, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                      memoryThreshold: 0.80),
+             [.memoryPressure(used: 80, total: 100)],
+             "re-arms after clearing below 75%")
+
+    var customThermalState = AlertState()
+    expectEq(customThermalState.update(memory: normal, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                       peakChipTemperature: 88.0, thermalThreshold: 92.0),
+             [], "88°C does not trigger when thermal threshold is raised to 92°C")
+    expectEq(customThermalState.update(memory: normal, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                       peakChipTemperature: 92.5, topCulpritName: "swiftc", thermalThreshold: 92.0),
+             [.thermalOverheat(peakCelsius: 92.5, culpritName: "swiftc")],
+             "92.5°C triggers at custom 92°C threshold")
+
+    var customBloatState = AlertState()
+    let bloat300M = (count: 1, reclaimableBytes: UInt64(300 * 1024 * 1024), topDaemon: "Spotlight")
+    expectEq(customBloatState.update(memory: normal, volumes: [], favorites: [], runningFavoriteIDs: [], stoppedByUser: [],
+                                     daemonBloat: bloat300M, daemonBloatThresholdBytes: UInt64(250 * 1024 * 1024)),
+             [.daemonBloat(count: 1, reclaimableBytes: UInt64(300 * 1024 * 1024), topDaemon: "Spotlight")],
+             "300 MB bloat triggers when custom threshold is 250 MB")
+
+    // Clamp bounds sanity checks
+    expectEq(AlertState.clampMemoryThreshold(0.30), 0.60, "memory min clamp 60%")
+    expectEq(AlertState.clampMemoryThreshold(0.99), 0.95, "memory max clamp 95%")
+    expectEq(AlertState.clampThermalThreshold(40.0), 65.0, "thermal min clamp 65°C")
+    expectEq(AlertState.clampThermalThreshold(120.0), 105.0, "thermal max clamp 105°C")
+    expectEq(AlertState.clampBloatThresholdMB(50), 200, "bloat min clamp 200 MB")
+    expectEq(AlertState.clampBloatThresholdMB(4000), 2000, "bloat max clamp 2000 MB")
+
     // NotificationHistory tests
     var hist = NotificationHistory()
     let t0 = Date(timeIntervalSince1970: 5_000_000)

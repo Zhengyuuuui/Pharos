@@ -80,10 +80,11 @@ struct PopoverThermalSection: View {
     }
 }
 
-/// Main window page: fans, temperatures, and fan control (when installed).
+/// Main window page: system power, fans, temperatures, and fan control (when installed).
 struct ThermalView: View {
     var showsTitle: Bool = true
     @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var l10n = L10n.shared
 
     private var statusLevel: PharosStatusIndicator.Level {
@@ -111,6 +112,8 @@ struct ThermalView: View {
                 }
             }
         } content: {
+            let powerSummary = SystemPowerSummary.evaluate(thermals: store.thermals, battery: battery.reading)
+
             if let t = store.thermals {
                 FanSpeedometerClusterView()
 
@@ -119,11 +122,17 @@ struct ThermalView: View {
                 ClamshellGuardCard()
 
                 PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: PharosSpacing.m)], spacing: PharosSpacing.m) {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: PharosSpacing.m), count: 4),
+                        spacing: PharosSpacing.m
+                    ) {
                         ForEach(SensorGroup.allCases, id: \.self) { g in
                             if let c = t.groups[g] {
                                 TempTile(group: g, celsius: c)
                             }
+                        }
+                        if powerSummary.systemWatts != nil {
+                            SystemPowerTile(summary: powerSummary)
                         }
                     }
                 }
@@ -131,6 +140,17 @@ struct ThermalView: View {
                 ThermalDiagnosticsSection()
             } else {
                 ClamshellGuardCard()
+
+                if powerSummary.systemWatts != nil {
+                    PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: PharosSpacing.m), count: 4),
+                            spacing: PharosSpacing.m
+                        ) {
+                            SystemPowerTile(summary: powerSummary)
+                        }
+                    }
+                }
 
                 ThermalDiagnosticsSection()
 
@@ -149,13 +169,19 @@ struct ThermalView: View {
         .onAppear {
             FanStore.shared.viewAppeared()
             FanStore.shared.refreshState()
+            battery.refreshTelemetry()
         }
         .onDisappear {
             FanStore.shared.viewDisappeared()
         }
         .task {
+            var tick = 0
             while !Task.isCancelled {
                 await store.refreshThermals()
+                if tick % 3 == 0 {
+                    battery.refreshTelemetry()
+                }
+                tick += 1
                 try? await Task.sleep(for: .milliseconds(800))
             }
         }
@@ -164,23 +190,232 @@ struct ThermalView: View {
 
 private typealias FanCard = ClassicFanBarCard
 
+/// Shared tile container so all 8 cards in the Temperatures grid have identical dimensions and text alignment.
+private struct SensorGridTile: View {
+    let title: String
+    let value: String
+    let valueColor: Color
+    let subtitle: String
+    var hovering: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: PharosSpacing.xs) {
+            Text(title)
+                .font(PharosFont.caption)
+                .foregroundStyle(PharosColor.textSecondary)
+                .lineLimit(1)
+
+            Text(value)
+                .font(PharosFont.metricValue)
+                .foregroundStyle(valueColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .contentTransition(.numericText())
+                .animation(.easeInOut(duration: 0.2), value: value)
+
+            Text(subtitle)
+                .font(PharosFont.captionDigits)
+                .foregroundStyle(PharosColor.textTertiary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .truncationMode(.tail)
+        }
+        .padding(PharosSpacing.m)
+        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: PharosRadius.card, style: .continuous)
+                .fill(hovering ? PharosColor.fillHover : PharosColor.fill)
+        )
+    }
+}
+
 private struct TempTile: View {
     @ObservedObject private var l10n = L10n.shared
     let group: SensorGroup
     let celsius: Double
 
     var body: some View {
-        VStack(alignment: .leading, spacing: PharosSpacing.xs) {
-            Text(l10n.sensorGroup(group))
-                .font(PharosFont.caption)
-                .foregroundStyle(PharosColor.textSecondary)
-            Text(ThermalStyle.temp(celsius))
-                .font(PharosFont.metricValue)
-                .foregroundStyle(ThermalStyle.color(celsius))
+        SensorGridTile(
+            title: l10n.sensorGroup(group),
+            value: ThermalStyle.temp(celsius),
+            valueColor: ThermalStyle.color(celsius),
+            subtitle: l10n.tempTileStatus(celsius)
+        )
+    }
+}
+
+/// 8th tile inside the Temperatures grid, showing whole-machine power draw (W)
+/// alongside the corresponding battery/energy consumption rate, with a click-to-inspect breakdown.
+private struct SystemPowerTile: View {
+    @ObservedObject private var l10n = L10n.shared
+    let summary: SystemPowerSummary
+
+    @State private var showingDetail = false
+    @State private var hovering = false
+
+    private var loadTint: Color {
+        switch summary.loadLevel {
+        case .low: return PharosColor.success
+        case .moderate: return .cyan
+        case .high: return PharosColor.warning
+        case .peak: return PharosColor.error
         }
-        .padding(PharosSpacing.m)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: PharosRadius.card, style: .continuous).fill(PharosColor.fill))
+    }
+
+    private var flowTint: Color {
+        guard summary.hasBattery else { return PharosColor.accent }
+        switch summary.powerFlow {
+        case .passthrough: return .teal
+        case .charging: return PharosColor.success
+        case .supplementing: return PharosColor.warning
+        case .onBattery: return PharosColor.amber
+        }
+    }
+
+    var body: some View {
+        let watts = summary.systemWatts ?? 0
+        let wattsText = String(format: "%.1f W", watts)
+        let compactDrain = l10n.systemPowerTileCompactDrain(summary, watts: watts)
+
+        Button {
+            showingDetail.toggle()
+        } label: {
+            SensorGridTile(
+                title: l10n.systemPowerTileTitle,
+                value: wattsText,
+                valueColor: loadTint,
+                subtitle: compactDrain,
+                hovering: hovering
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(l10n.systemPowerTapHint)
+        .popover(isPresented: $showingDetail, arrowEdge: .bottom) {
+            detailPopover(watts: watts)
+        }
+    }
+
+    private func detailPopover(watts: Double) -> some View {
+        let whStr = String(format: "%.1f", watts)
+        let inputStr = summary.adapterInputWatts.map { String(format: "%.1f", $0) }
+        let mwhPerMin = summary.milliWattHoursPerMinute.map { Int($0.rounded()) }
+
+        return VStack(alignment: .leading, spacing: PharosSpacing.m) {
+            HStack(spacing: PharosSpacing.s) {
+                Image(systemName: "bolt.fill")
+                    .foregroundStyle(loadTint)
+                Text(l10n.systemPowerCurrentTitle)
+                    .font(PharosFont.sectionTitle)
+                Spacer()
+                PharosTag(text: l10n.systemPowerLoadLevel(summary.loadLevel), tint: loadTint)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: PharosSpacing.s) {
+                detailRow(
+                    label: l10n.systemPowerCurrentTitle,
+                    value: "\(whStr) W",
+                    note: [summary.sourceKind.map { l10n.systemPowerSourceName($0) }, mwhPerMin.map { l10n.systemPowerPerMinute($0) }]
+                        .compactMap { $0 }
+                        .joined(separator: " · "),
+                    tint: loadTint
+                )
+
+                if summary.hasBattery {
+                    let batImpact = batteryImpactDetail
+                    detailRow(
+                        label: l10n.batteryConsumptionTitle,
+                        value: batImpact.value,
+                        note: batImpact.note,
+                        tint: flowTint
+                    )
+
+                    let equiv = equivalentDetail
+                    detailRow(
+                        label: l10n.equivalentConsumptionTitle,
+                        value: equiv.value,
+                        note: equiv.note,
+                        tint: PharosColor.textPrimary
+                    )
+                } else {
+                    detailRow(
+                        label: l10n.powerFlowBadge(summary.powerFlow, hasBattery: false),
+                        value: "\(whStr) Wh/h",
+                        note: l10n.desktopEnergyRateDetail,
+                        tint: PharosColor.textPrimary
+                    )
+                }
+            }
+
+            Divider()
+
+            Text(l10n.energyEquivalenceCaption(
+                whStr,
+                adapterWatts: summary.adapterWatts,
+                adapterInput: inputStr
+            ))
+            .font(PharosFont.captionDigits)
+            .foregroundStyle(PharosColor.textTertiary)
+        }
+        .padding(PharosSpacing.l)
+        .frame(width: 300)
+    }
+
+    private func detailRow(label: String, value: String, note: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                    .font(PharosFont.caption)
+                    .foregroundStyle(PharosColor.textSecondary)
+                Spacer()
+                Text(value)
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(tint)
+            }
+            if !note.isEmpty {
+                Text(note)
+                    .font(PharosFont.captionDigits)
+                    .foregroundStyle(PharosColor.textTertiary)
+            }
+        }
+    }
+
+    private var batteryImpactDetail: (value: String, note: String) {
+        let batW = String(format: "%.1f", summary.actualBatteryWatts)
+        let rateStr = summary.actualBatteryRatePercentPerHour.map { String(format: "%.1f", $0) } ?? "0.0"
+        let inputStr = summary.adapterInputWatts.map { String(format: "%.1f", $0) }
+        let remWhStr = summary.remainingWh.map { String(format: "%.1f", $0) } ?? "—"
+        let fullWhStr = summary.fullCapacityWh.map { String(format: "%.1f", $0) } ?? "—"
+
+        switch summary.powerFlow {
+        case .passthrough:
+            return (l10n.batteryZeroDrainValue, l10n.batteryPassthroughDetail)
+        case .charging:
+            return (l10n.batteryChargingRateValue(batW), l10n.batteryChargingDetail(rateStr, adapterInput: inputStr))
+        case .supplementing:
+            return (l10n.batteryDischargingRateValue(batW), l10n.batterySupplementDetail(rateStr))
+        case .onBattery:
+            return (l10n.batteryDischargingRateValue(batW), l10n.batteryDischargingDetail(summary.batteryPercent, remWh: remWhStr, fullWh: fullWhStr))
+        }
+    }
+
+    private var equivalentDetail: (value: String, note: String) {
+        let pctStr = summary.equivalentDrainPercentPerHour.map {
+            l10n.equivalentRateValue(String(format: "%.1f", $0))
+        } ?? "—"
+        let remWhStr = summary.remainingWh.map { String(format: "%.1f", $0) } ?? "—"
+        let fullWhStr = summary.fullCapacityWh.map { String(format: "%.1f", $0) } ?? "—"
+
+        if let mins = summary.estimatedRuntimeMinutes {
+            let runtime = l10n.formatHoursMinutes(mins)
+            let note = summary.powerFlow == .onBattery
+                ? l10n.onBatteryRuntimeDetail(remWhStr, runtime: runtime)
+                : l10n.equivalentUnpluggedDetail(remWhStr, runtime: runtime)
+            return (pctStr, note)
+        }
+        return (pctStr, l10n.batteryCapacityDetail(summary.batteryPercent, remWh: remWhStr, fullWh: fullWhStr))
     }
 }
 

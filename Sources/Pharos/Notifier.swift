@@ -47,7 +47,53 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     @Published var thermal: Bool { didSet { save(thermal, Keys.thermal); requestIfNeeded() } }
     @Published var bloat: Bool { didSet { save(bloat, Keys.bloat); requestIfNeeded() } }
     @Published var appUpdate: Bool { didSet { save(appUpdate, Keys.appUpdate); requestIfNeeded() } }
-    @Published var diskThreshold: Double { didSet { saveDouble(diskThreshold, Keys.diskThreshold) } }
+    @Published var memoryThreshold: Double {
+        didSet {
+            let clamped = AlertState.clampMemoryThreshold(memoryThreshold)
+            if memoryThreshold != clamped { memoryThreshold = clamped; return }
+            saveDouble(clamped, Keys.memoryThreshold)
+            evaluate()
+        }
+    }
+    @Published var thermalThreshold: Double {
+        didSet {
+            let clamped = AlertState.clampThermalThreshold(thermalThreshold)
+            if thermalThreshold != clamped { thermalThreshold = clamped; return }
+            saveDouble(clamped, Keys.thermalThreshold)
+            evaluate()
+        }
+    }
+    @Published var bloatThresholdMB: Int {
+        didSet {
+            let clamped = AlertState.clampBloatThresholdMB(bloatThresholdMB)
+            if bloatThresholdMB != clamped { bloatThresholdMB = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: Keys.bloatThresholdMB)
+            evaluate()
+        }
+    }
+    @Published var diskThreshold: Double {
+        didSet {
+            let clamped = AlertState.clampDiskThreshold(diskThreshold)
+            if diskThreshold != clamped { diskThreshold = clamped; return }
+            saveDouble(clamped, Keys.diskThreshold)
+            evaluate()
+        }
+    }
+
+    var memoryThresholdPercent: Int {
+        get { Int((memoryThreshold * 100).rounded()) }
+        set { memoryThreshold = AlertState.clampMemoryThreshold(Double(newValue) / 100.0) }
+    }
+
+    var thermalThresholdCelsius: Int {
+        get { Int(thermalThreshold.rounded()) }
+        set { thermalThreshold = AlertState.clampThermalThreshold(Double(newValue)) }
+    }
+
+    var diskThresholdPercent: Int {
+        get { Int((diskThreshold * 100).rounded()) }
+        set { diskThreshold = AlertState.clampDiskThreshold(Double(newValue) / 100.0) }
+    }
 
     /// Set when macOS has notifications turned off for Pharos in System Settings.
     @Published private(set) var denied = false
@@ -73,6 +119,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         static let thermal = "notifyThermal"
         static let bloat = "notifyBloat"
         static let appUpdate = "notifyAppUpdate"
+        static let memoryThreshold = "notifyMemoryThreshold"
+        static let thermalThreshold = "notifyThermalThreshold"
+        static let bloatThresholdMB = "notifyBloatThresholdMB"
         static let diskThreshold = "notifyDiskThreshold"
         static let migratedV2 = "pharos.notificationsMigratedV2"
         static let history = "pharos.notificationHistoryV1"
@@ -93,6 +142,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let initialThermal: Bool
         let initialBloat: Bool
         let initialAppUpdate: Bool
+        let initialMemoryThreshold: Double
+        let initialThermalThreshold: Double
+        let initialBloatThresholdMB: Int
         let initialDiskThreshold: Double
 
         if !isMigrated {
@@ -103,6 +155,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             initialThermal = true
             initialBloat = true
             initialAppUpdate = true
+            initialMemoryThreshold = AlertState.memoryUsedFraction
+            initialThermalThreshold = AlertState.thermalTriggerCelsius
+            initialBloatThresholdMB = 500
             initialDiskThreshold = 0.90
         } else {
             initialMemory = d.object(forKey: Keys.memory) as? Bool ?? true
@@ -111,8 +166,14 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             initialThermal = d.object(forKey: Keys.thermal) as? Bool ?? true
             initialBloat = d.object(forKey: Keys.bloat) as? Bool ?? true
             initialAppUpdate = d.object(forKey: Keys.appUpdate) as? Bool ?? true
+            let savedMemory = d.object(forKey: Keys.memoryThreshold) as? Double
+            initialMemoryThreshold = AlertState.clampMemoryThreshold(savedMemory ?? AlertState.memoryUsedFraction)
+            let savedThermal = d.object(forKey: Keys.thermalThreshold) as? Double
+            initialThermalThreshold = AlertState.clampThermalThreshold(savedThermal ?? AlertState.thermalTriggerCelsius)
+            let savedBloat = d.object(forKey: Keys.bloatThresholdMB) as? Int
+            initialBloatThresholdMB = AlertState.clampBloatThresholdMB(savedBloat ?? 500)
             let savedThreshold = d.double(forKey: Keys.diskThreshold)
-            initialDiskThreshold = savedThreshold > 0.50 ? savedThreshold : 0.90
+            initialDiskThreshold = savedThreshold > 0.50 ? AlertState.clampDiskThreshold(savedThreshold) : 0.90
         }
 
         memory = initialMemory
@@ -121,6 +182,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         thermal = initialThermal
         bloat = initialBloat
         appUpdate = initialAppUpdate
+        memoryThreshold = initialMemoryThreshold
+        thermalThreshold = initialThermalThreshold
+        bloatThresholdMB = initialBloatThresholdMB
         diskThreshold = initialDiskThreshold
 
         super.init()
@@ -137,6 +201,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             d.set(initialThermal, forKey: Keys.thermal)
             d.set(initialBloat, forKey: Keys.bloat)
             d.set(initialAppUpdate, forKey: Keys.appUpdate)
+            d.set(initialMemoryThreshold, forKey: Keys.memoryThreshold)
+            d.set(initialThermalThreshold, forKey: Keys.thermalThreshold)
+            d.set(initialBloatThresholdMB, forKey: Keys.bloatThresholdMB)
             d.set(initialDiskThreshold, forKey: Keys.diskThreshold)
             d.set(true, forKey: Keys.migratedV2)
         }
@@ -149,6 +216,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         thermal = true
         bloat = true
         appUpdate = true
+        memoryThreshold = AlertState.memoryUsedFraction
+        thermalThreshold = AlertState.thermalTriggerCelsius
+        bloatThresholdMB = 500
         diskThreshold = 0.90
     }
 
@@ -260,6 +330,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             bloatInfo = nil
         }
 
+        let bloatBytesThreshold = UInt64(bloatThresholdMB) * 1024 * 1024
         let alerts = state.update(
             memory: store.system,
             volumes: store.volumes,
@@ -269,7 +340,10 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             peakChipTemperature: chipPeak,
             topCulpritName: topCulprit,
             daemonBloat: bloatInfo,
-            diskThreshold: diskThreshold
+            diskThreshold: diskThreshold,
+            memoryThreshold: memoryThreshold,
+            thermalThreshold: thermalThreshold,
+            daemonBloatThresholdBytes: bloatBytesThreshold
         )
 
         // 1. Record edge-triggered alerts into the in-app Notification Center & send macOS banners
@@ -298,8 +372,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let l10n = L10n.shared
         var current: [ActiveAlertBanner] = []
 
-        // 1. Thermal Overheat (≥ 85°C)
-        if let temp = chipPeak, temp >= AlertState.thermalTriggerCelsius {
+        // 1. Thermal Overheat (user-configured threshold)
+        if let temp = chipPeak, temp >= thermalThreshold {
             let id = "thermal"
             if !dismissedInAppAlertIDs.contains(id) {
                 let rounded = Int(temp.rounded())
@@ -308,7 +382,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                     icon: "thermometer.sun.fill",
                     title: l10n.inAppAlertThermalTitle(rounded),
                     subtitle: l10n.inAppAlertThermalSub(topCulprit ?? "high CPU load"),
-                    level: temp >= 95.0 ? .critical : .warning,
+                    level: temp >= max(95.0, thermalThreshold + 5.0) ? .critical : .warning,
                     targetItem: .thermals
                 ))
             }
@@ -316,8 +390,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             dismissedInAppAlertIDs.remove("thermal")
         }
 
-        // 2. Memory Pressure Warning/Critical
-        if let sys = store.system, sys.pressure != .normal {
+        // 2. Memory Usage / Pressure Warning/Critical
+        if let sys = store.system, sys.usedFraction >= memoryThreshold || sys.pressure == .critical {
             let id = "memory"
             if !dismissedInAppAlertIDs.contains(id) {
                 let pct = Int((sys.usedFraction * 100).rounded())
@@ -326,7 +400,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                     icon: "memorychip.fill",
                     title: l10n.inAppAlertMemoryTitle,
                     subtitle: l10n.inAppAlertMemorySub(pct),
-                    level: sys.pressure == .critical ? .critical : .warning,
+                    level: (sys.pressure == .critical || sys.usedFraction >= max(0.92, memoryThreshold + 0.07)) ? .critical : .warning,
                     targetItem: .systemMemory
                 ))
             }
@@ -334,8 +408,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             dismissedInAppAlertIDs.remove("memory")
         }
 
-        // 3. Daemon Bloat (≥ 500 MB)
-        if diag.reclaimableBytes >= AlertState.daemonBloatTriggerBytes {
+        // 3. Daemon Bloat (user-configured MB threshold)
+        let bloatLimitBytes = UInt64(bloatThresholdMB) * 1024 * 1024
+        if diag.reclaimableBytes >= bloatLimitBytes {
             let id = "bloat"
             if !dismissedInAppAlertIDs.contains(id) {
                 let top = diag.bloatedItems.first?.daemon.primaryName ?? "daemon"
@@ -361,7 +436,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                     icon: "internaldrive.fill",
                     title: l10n.inAppAlertDiskTitle(disk.name),
                     subtitle: l10n.inAppAlertDiskSub(ByteFormat.disk(disk.available)),
-                    level: disk.usedFraction >= 0.95 ? .critical : .warning,
+                    level: disk.usedFraction >= max(0.95, diskThreshold + 0.03) ? .critical : .warning,
                     targetItem: .diskCleanup
                 ))
             }
@@ -533,7 +608,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                 title: l10n.notifyThermalTitle,
                 subtitle: l10n.notifyThermalBody("\(Int(peakCelsius.rounded()))°C", culpritName),
                 icon: "thermometer.sun.fill",
-                isCritical: peakCelsius >= 95.0,
+                isCritical: peakCelsius >= max(95.0, thermalThreshold + 5.0),
                 targetKey: "thermals"
             )
         case .daemonBloat(let count, let reclaimableBytes, let topDaemon):

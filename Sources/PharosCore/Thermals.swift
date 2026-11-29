@@ -75,11 +75,20 @@ public struct ThermalSnapshot: Hashable, Sendable, Codable {
     public let groups: [SensorGroup: Double]
     /// Whether `Ftst` (diagnostic unlock) is currently set — i.e. something holds manual control.
     public let unlockEngaged: Bool
+    /// Instantaneous whole-machine power draw in Watts (`PSTR` on Apple Silicon).
+    public let systemPowerWatts: Double?
 
-    public init(fans: [FanReading], groups: [SensorGroup: Double], unlockEngaged: Bool = false) {
+    public init(fans: [FanReading], groups: [SensorGroup: Double], unlockEngaged: Bool = false, systemPowerWatts: Double? = nil) {
         self.fans = fans
         self.groups = groups
         self.unlockEngaged = unlockEngaged
+        self.systemPowerWatts = systemPowerWatts
+    }
+
+    /// Filters implausible/sentinel SMC power readings and rounds to 0.1 W.
+    public static func sanitizePowerWatts(_ raw: Float?) -> Double? {
+        guard let raw, raw.isFinite, raw > 0.1, raw < 500 else { return nil }
+        return (Double(raw) * 10).rounded() / 10
     }
 
     /// Hottest CPU/GPU reading, the value the safety rule watches.
@@ -120,8 +129,10 @@ public enum Thermals {
         for key in cache.temperatureKeys(smc) {
             if let v = smc.read(key), let f = SMCCodec.float(v) { raw[key] = f }
         }
+        let powerWatts = ThermalSnapshot.sanitizePowerWatts(smc.readFloat("PSTR"))
         return ThermalSnapshot(fans: fans, groups: ThermalSnapshot.groupTemperatures(raw),
-                               unlockEngaged: (smc.readUInt8("Ftst") ?? 0) != 0)
+                               unlockEngaged: (smc.readUInt8("Ftst") ?? 0) != 0,
+                               systemPowerWatts: powerWatts)
     }
 
     private final class KeyCache: @unchecked Sendable {

@@ -44,6 +44,87 @@ func testThermalsLive() {
     guard let snap = Thermals.read() else { return }
     expect(snap.fans.allSatisfy { $0.maxRPM >= $0.minRPM }, "live: fan ranges are sane")
     expect((snap.peakChipTemperature ?? 50) > 5, "live: chip temperature is plausible")
+    if let watts = snap.systemPowerWatts {
+        expect(watts > 0.1 && watts < 500, "live: system power watts is plausible (\(watts) W)")
+    }
+}
+
+func testSystemPowerSummary() {
+    expectEq(ThermalSnapshot.sanitizePowerWatts(nil), nil, "nil power returns nil")
+    expectEq(ThermalSnapshot.sanitizePowerWatts(0.05), nil, "sub-noise power filtered out")
+    expectEq(ThermalSnapshot.sanitizePowerWatts(650.0), nil, "implausible high power filtered out")
+    expectEq(ThermalSnapshot.sanitizePowerWatts(.nan), nil, "NaN power filtered out")
+    expectEq(ThermalSnapshot.sanitizePowerWatts(23.46), 23.5, "power rounded to 0.1W")
+
+    // 1. SMC PSTR + AC passthrough (0W actual battery drain, valid equivalent rate)
+    let smcSnap = ThermalSnapshot(fans: [], groups: [.cpu: 58.0], systemPowerWatts: 20.0)
+    let passthroughBattery = BatteryReading(
+        currentPercent: 80,
+        remainingCapacity: 4800,
+        maxCapacity: 6000,
+        designCapacity: 6249,
+        amperage: 0,
+        voltage: 12.5, // full = 75.0 Wh, rem = 60.0 Wh
+        watts: 0.0,
+        isCharging: false,
+        isCharged: false,
+        powerSource: .acPower,
+        adapterWatts: 70,
+        systemLoadWatts: 18.0,
+        systemPowerInWatts: 20.2
+    )
+    let passthroughSummary = SystemPowerSummary.evaluate(thermals: smcSnap, battery: passthroughBattery)
+    expectEq(passthroughSummary.systemWatts, 20.0, "SMC PSTR overrides telemetry fallback")
+    expectEq(passthroughSummary.sourceKind, .smc, "source kind is smc")
+    expectEq(passthroughSummary.loadLevel, .moderate, "20W is moderate load")
+    expectEq(passthroughSummary.powerFlow, .passthrough, "0mA on AC is passthrough")
+    expectEq(passthroughSummary.fullCapacityWh, 75.0, "6000mAh * 12.5V = 75.0 Wh")
+    expectEq(passthroughSummary.remainingWh, 60.0, "4800mAh * 12.5V = 60.0 Wh")
+    expectEq(passthroughSummary.actualBatteryWatts, 0.0, "passthrough drains 0W from battery")
+    expectEq(passthroughSummary.actualBatteryRatePercentPerHour, 0.0, "passthrough drains 0%/h")
+    expectEq(passthroughSummary.equivalentDrainPercentPerHour, 26.7, "20W / 75Wh * 100 = 26.7%/h")
+    expectEq(passthroughSummary.estimatedRuntimeMinutes, 180, "60Wh / 20W = 180 min")
+    expectEq(passthroughSummary.milliWattHoursPerMinute, 333.0, "20W = 333 mWh/min")
+    expectEq(passthroughSummary.adapterInputWatts, 20.2, "adapter input rounded")
+
+    // 2. Fallback to PMU PowerTelemetryData when SMC PSTR is absent
+    let noPowerSnap = ThermalSnapshot(fans: [], groups: [.cpu: 62.0], systemPowerWatts: nil)
+    let telemetrySummary = SystemPowerSummary.evaluate(thermals: noPowerSnap, battery: passthroughBattery)
+    expectEq(telemetrySummary.systemWatts, 18.0, "falls back to PowerTelemetryData.SystemLoad")
+    expectEq(telemetrySummary.sourceKind, .telemetry, "source kind is telemetry")
+
+    // 3. On battery discharging fallback (no SMC, no PowerTelemetryData)
+    let onBattery = BatteryReading(
+        currentPercent: 60,
+        remainingCapacity: 3600,
+        maxCapacity: 6000,
+        designCapacity: 6249,
+        amperage: -3000,
+        voltage: 12.0, // full = 72.0 Wh, rem = 43.2 Wh
+        watts: 36.0,
+        isCharging: false,
+        isCharged: false,
+        powerSource: .battery
+    )
+    let batSummary = SystemPowerSummary.evaluate(thermals: nil, battery: onBattery)
+    expectEq(batSummary.systemWatts, 36.0, "on-battery discharge fallback = 36.0W")
+    expectEq(batSummary.sourceKind, .batteryDischarge, "source kind is batteryDischarge")
+    expectEq(batSummary.loadLevel, .high, "36W is high load")
+    expectEq(batSummary.powerFlow, .onBattery, "battery power source")
+    expectEq(batSummary.actualBatteryWatts, 36.0, "actual battery draw 36W")
+    expectEq(batSummary.actualBatteryRatePercentPerHour, 50.0, "36W / 72Wh = 50.0%/h")
+    expectEq(batSummary.equivalentDrainPercentPerHour, 50.0, "equivalent rate matches on battery")
+    expectEq(batSummary.estimatedRuntimeMinutes, 72, "43.2Wh / 36W = 1.2h = 72 min")
+
+    // 4. Desktop Mac without battery
+    let desktopSnap = ThermalSnapshot(fans: [], groups: [.cpu: 55.0], systemPowerWatts: 68.4)
+    let desktopBattery = BatteryReading(designCapacity: 0)
+    let desktopSummary = SystemPowerSummary.evaluate(thermals: desktopSnap, battery: desktopBattery)
+    expectEq(desktopSummary.hasBattery, false, "desktop has no battery")
+    expectEq(desktopSummary.systemWatts, 68.4, "desktop SMC PSTR read")
+    expectEq(desktopSummary.loadLevel, .peak, "68.4W is peak load")
+    expectEq(desktopSummary.equivalentDrainPercentPerHour, nil, "desktop has no battery percent rate")
+    expectEq(desktopSummary.estimatedRuntimeMinutes, nil, "desktop has no battery runtime")
 }
 
 func testFanGaugeScale() {

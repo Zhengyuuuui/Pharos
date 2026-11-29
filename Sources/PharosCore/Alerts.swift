@@ -13,6 +13,7 @@ public struct AlertState: Sendable {
         case daemonBloat(count: Int, reclaimableBytes: UInt64, topDaemon: String)
     }
 
+    public static let memoryUsedFraction = 0.85
     public static let diskFullFraction = 0.95
     /// Re-arm a little below the trigger so a disk hovering at 95 % doesn't flap.
     public static let diskClearFraction = 0.93
@@ -21,6 +22,22 @@ public struct AlertState: Sendable {
     public static let thermalClearCelsius = 80.0
 
     public static let daemonBloatTriggerBytes: UInt64 = 500 * 1024 * 1024 // 500 MB
+
+    public static func clampMemoryThreshold(_ value: Double) -> Double {
+        min(max(value, 0.60), 0.95)
+    }
+
+    public static func clampThermalThreshold(_ value: Double) -> Double {
+        min(max(value, 65.0), 105.0)
+    }
+
+    public static func clampBloatThresholdMB(_ mb: Int) -> Int {
+        min(max(mb, 200), 2000)
+    }
+
+    public static func clampDiskThreshold(_ value: Double) -> Double {
+        min(max(value, 0.65), 0.98)
+    }
 
     private var memoryHigh = false
     private var fullDisks: Set<String> = []
@@ -40,20 +57,37 @@ public struct AlertState: Sendable {
         peakChipTemperature: Double? = nil,
         topCulpritName: String? = nil,
         daemonBloat: (count: Int, reclaimableBytes: UInt64, topDaemon: String)? = nil,
-        diskThreshold: Double = AlertState.diskFullFraction
+        diskThreshold: Double = AlertState.diskFullFraction,
+        memoryThreshold: Double? = nil,
+        thermalThreshold: Double = AlertState.thermalTriggerCelsius,
+        daemonBloatThresholdBytes: UInt64 = AlertState.daemonBloatTriggerBytes
     ) -> [Alert] {
         var out: [Alert] = []
 
         if let m = memory {
-            let high = m.pressure != .normal
+            let high: Bool
+            if let memLimit = memoryThreshold {
+                let clampedLimit = Self.clampMemoryThreshold(memLimit)
+                let clearLimit = max(0.40, clampedLimit - 0.05)
+                if m.usedFraction >= clampedLimit || m.pressure == .critical {
+                    high = true
+                } else if m.usedFraction < clearLimit && m.pressure != .critical {
+                    high = false
+                } else {
+                    high = memoryHigh
+                }
+            } else {
+                high = m.pressure != .normal
+            }
             if high && !memoryHigh { out.append(.memoryPressure(used: m.used, total: m.total)) }
             memoryHigh = high
         }
 
         // Read-only disk images report themselves as full; that's not actionable.
-        let clearThreshold = max(0.60, diskThreshold - 0.02)
+        let clampedDisk = Self.clampDiskThreshold(diskThreshold)
+        let clearThreshold = max(0.50, clampedDisk - 0.02)
         for v in volumes where v.kind != .diskImage && !v.isReadOnly {
-            if v.usedFraction >= diskThreshold {
+            if v.usedFraction >= clampedDisk {
                 if !fullDisks.contains(v.path) {
                     fullDisks.insert(v.path)
                     out.append(.diskAlmostFull(name: v.name, path: v.path, available: v.available))
@@ -75,27 +109,30 @@ public struct AlertState: Sendable {
         runningFavorites = runningFavoriteIDs
 
         // Thermal overheat
+        let clampedThermal = Self.clampThermalThreshold(thermalThreshold)
+        let thermalClear = max(50.0, clampedThermal - 5.0)
         if let temp = peakChipTemperature {
-            if temp >= Self.thermalTriggerCelsius {
+            if temp >= clampedThermal {
                 if !thermalHigh {
                     thermalHigh = true
                     out.append(.thermalOverheat(peakCelsius: temp, culpritName: topCulpritName))
                 }
-            } else if temp < Self.thermalClearCelsius {
+            } else if temp < thermalClear {
                 thermalHigh = false
             }
         }
 
         // Daemon bloat
+        let bloatTrigger = max(UInt64(100 * 1024 * 1024), daemonBloatThresholdBytes)
         if let bloat = daemonBloat {
-            if bloat.reclaimableBytes >= Self.daemonBloatTriggerBytes {
+            if bloat.reclaimableBytes >= bloatTrigger {
                 let significantIncrease = daemonBloatHigh && (bloat.reclaimableBytes >= lastBloatBytes + (300 * 1024 * 1024))
                 if !daemonBloatHigh || significantIncrease {
                     daemonBloatHigh = true
                     lastBloatBytes = bloat.reclaimableBytes
                     out.append(.daemonBloat(count: bloat.count, reclaimableBytes: bloat.reclaimableBytes, topDaemon: bloat.topDaemon))
                 }
-            } else if bloat.reclaimableBytes < (Self.daemonBloatTriggerBytes / 2) {
+            } else if bloat.reclaimableBytes < (bloatTrigger / 2) {
                 daemonBloatHigh = false
                 lastBloatBytes = 0
             }

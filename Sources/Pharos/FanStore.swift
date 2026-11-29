@@ -33,16 +33,19 @@ final class FanStore: ObservableObject {
     @Published private(set) var clamshellEnabled: Bool = false
     @Published private(set) var sleepDisabledApplied: Bool = false
     @Published private(set) var lastClamshellAbort: ClamshellAbortReason? = nil
+    @Published private(set) var clamshellRangeLastSavedAt: Date? = nil
+    private var isBulkUpdatingRanges = false
 
     @Published var clamshellThermalMin: Int = {
         let saved = UserDefaults.standard.object(forKey: "clamshellThermalMin") as? Int ?? 78
         return Swift.min(Swift.max(saved, Int(ClamshellPolicy.minThermalAbortCelsius)), Int(ClamshellPolicy.maxThermalAbortCelsius) - 4)
     }() {
         didSet {
+            guard !isBulkUpdatingRanges else { return }
             let maxAllowed = Swift.min(clamshellThermalMax - 4, Int(ClamshellPolicy.maxThermalAbortCelsius) - 4)
             let clamped = Swift.min(Swift.max(clamshellThermalMin, Int(ClamshellPolicy.minThermalAbortCelsius)), maxAllowed)
             if clamshellThermalMin != clamped { clamshellThermalMin = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "clamshellThermalMin")
+            persistClamshellRange(clamped, key: "clamshellThermalMin")
             if clamshellThermalAbort < Double(clamped) {
                 clamshellThermalAbort = Double(clamped)
             }
@@ -54,10 +57,11 @@ final class FanStore: ObservableObject {
         return Swift.min(Swift.max(saved, Int(ClamshellPolicy.minThermalAbortCelsius) + 4), Int(ClamshellPolicy.maxThermalAbortCelsius))
     }() {
         didSet {
+            guard !isBulkUpdatingRanges else { return }
             let minAllowed = Swift.max(clamshellThermalMin + 4, Int(ClamshellPolicy.minThermalAbortCelsius) + 4)
             let clamped = Swift.min(Swift.max(clamshellThermalMax, minAllowed), Int(ClamshellPolicy.maxThermalAbortCelsius))
             if clamshellThermalMax != clamped { clamshellThermalMax = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "clamshellThermalMax")
+            persistClamshellRange(clamped, key: "clamshellThermalMax")
             if clamshellThermalAbort > Double(clamped) {
                 clamshellThermalAbort = Double(clamped)
             }
@@ -69,10 +73,11 @@ final class FanStore: ObservableObject {
         return Swift.min(Swift.max(saved, ClamshellPolicy.minBatteryFloorPercent), ClamshellPolicy.maxBatteryFloorPercent - 5)
     }() {
         didSet {
+            guard !isBulkUpdatingRanges else { return }
             let maxAllowed = Swift.min(clamshellBatteryMax - 5, ClamshellPolicy.maxBatteryFloorPercent - 5)
             let clamped = Swift.min(Swift.max(clamshellBatteryMin, ClamshellPolicy.minBatteryFloorPercent), maxAllowed)
             if clamshellBatteryMin != clamped { clamshellBatteryMin = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "clamshellBatteryMin")
+            persistClamshellRange(clamped, key: "clamshellBatteryMin")
             if clamshellBatteryFloor < clamped {
                 clamshellBatteryFloor = clamped
             }
@@ -84,14 +89,21 @@ final class FanStore: ObservableObject {
         return Swift.min(Swift.max(saved, ClamshellPolicy.minBatteryFloorPercent + 5), ClamshellPolicy.maxBatteryFloorPercent)
     }() {
         didSet {
+            guard !isBulkUpdatingRanges else { return }
             let minAllowed = Swift.max(clamshellBatteryMin + 5, ClamshellPolicy.minBatteryFloorPercent + 5)
             let clamped = Swift.min(Swift.max(clamshellBatteryMax, minAllowed), ClamshellPolicy.maxBatteryFloorPercent)
             if clamshellBatteryMax != clamped { clamshellBatteryMax = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "clamshellBatteryMax")
+            persistClamshellRange(clamped, key: "clamshellBatteryMax")
             if clamshellBatteryFloor > clamped {
                 clamshellBatteryFloor = clamped
             }
         }
+    }
+
+    private func persistClamshellRange(_ value: Int, key: String) {
+        UserDefaults.standard.set(value, forKey: key)
+        UserDefaults.standard.synchronize()
+        clamshellRangeLastSavedAt = Date()
     }
 
     @Published var clamshellThermalAbort: Double = ClamshellConfig.clampThermalAbort(
@@ -168,6 +180,18 @@ final class FanStore: ObservableObject {
     }
 
     private init() {
+        // Reconcile persisted abort/floor values with saved custom min/max range bounds on startup.
+        if clamshellThermalMax < clamshellThermalMin + 4 {
+            clamshellThermalMax = Swift.min(clamshellThermalMin + 4, Int(ClamshellPolicy.maxThermalAbortCelsius))
+        }
+        if clamshellBatteryMax < clamshellBatteryMin + 5 {
+            clamshellBatteryMax = Swift.min(clamshellBatteryMin + 5, ClamshellPolicy.maxBatteryFloorPercent)
+        }
+        let clampedThermal = Swift.min(Swift.max(clamshellThermalAbort, Double(clamshellThermalMin)), Double(clamshellThermalMax))
+        if clamshellThermalAbort != clampedThermal { clamshellThermalAbort = clampedThermal }
+        let clampedBattery = Swift.min(Swift.max(clamshellBatteryFloor, clamshellBatteryMin), clamshellBatteryMax)
+        if clamshellBatteryFloor != clampedBattery { clamshellBatteryFloor = clampedBattery }
+
         refreshState()
         scheduleTimer()
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil,
@@ -207,14 +231,31 @@ final class FanStore: ObservableObject {
         apply(.system)
     }
 
-    func resetSettings() {
-        setClamshell(enabled: false)
-        setSystemMode()
-        fixedRPM = 3500
+    func resetClamshellRanges() {
+        isBulkUpdatingRanges = true
         clamshellThermalMin = 78
         clamshellThermalMax = 94
         clamshellBatteryMin = 10
         clamshellBatteryMax = 50
+        isBulkUpdatingRanges = false
+
+        let d = UserDefaults.standard
+        d.set(78, forKey: "clamshellThermalMin")
+        d.set(94, forKey: "clamshellThermalMax")
+        d.set(10, forKey: "clamshellBatteryMin")
+        d.set(50, forKey: "clamshellBatteryMax")
+        d.synchronize()
+
+        clamshellThermalAbort = Swift.min(Swift.max(clamshellThermalAbort, 78.0), 94.0)
+        clamshellBatteryFloor = Swift.min(Swift.max(clamshellBatteryFloor, 10), 50)
+        clamshellRangeLastSavedAt = Date()
+    }
+
+    func resetSettings() {
+        setClamshell(enabled: false)
+        setSystemMode()
+        fixedRPM = 3500
+        resetClamshellRanges()
         clamshellThermalAbort = ClamshellPolicy.defaultThermalAbortCelsius
         clamshellBatteryFloor = ClamshellPolicy.defaultBatteryFloorPercent
         clamshellProactiveFan = true

@@ -154,6 +154,15 @@ public enum BatteryScanner {
                         reading.adapterName = desc.trimmingCharacters(in: .whitespacesAndNewlines)
                     }
                 }
+
+                if let telemetry = dict["PowerTelemetryData"] as? [String: Any] {
+                    if let loadMW = telemetry["SystemLoad"] as? Int, loadMW > 0, loadMW < 500_000 {
+                        reading.systemLoadWatts = (Double(loadMW) / 100.0).rounded() / 10.0
+                    }
+                    if let inMW = telemetry["SystemPowerIn"] as? Int, inMW >= 0, inMW < 500_000 {
+                        reading.systemPowerInWatts = (Double(inMW) / 100.0).rounded() / 10.0
+                    }
+                }
             }
         }
 

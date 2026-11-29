@@ -584,27 +584,94 @@ struct MainSettingsView: View {
 
                 PharosCard(padding: 14) {
                     VStack(spacing: 10) {
-                        PharosSettingRow(title: l10n.notifyMemory, systemImage: "memorychip") {
-                            Toggle("", isOn: $notifier.memory).labelsHidden()
-                        }
-                        PharosListDivider()
-                        PharosSettingRow(title: l10n.notifyBloat, systemImage: "exclamationmark.triangle") {
-                            Toggle("", isOn: $notifier.bloat).labelsHidden()
-                        }
-                        PharosListDivider()
-                        PharosSettingRow(title: l10n.notifyThermal, systemImage: "thermometer.sun") {
-                            Toggle("", isOn: $notifier.thermal).labelsHidden()
-                        }
-                        PharosListDivider()
-                        PharosSettingRow(title: l10n.notifyDisk, systemImage: "internaldrive") {
+                        PharosSettingRow(
+                            title: l10n.notifyMemory,
+                            systemImage: "memorychip",
+                            caption: l10n.notifyMemoryCaption(notifier.memoryThresholdPercent)
+                        ) {
                             HStack(spacing: 10) {
-                                Picker("", selection: $notifier.diskThreshold) {
-                                    Text(l10n.notifyDiskThresholdOption(0.85)).tag(0.85)
-                                    Text(l10n.notifyDiskThresholdOption(0.90)).tag(0.90)
-                                    Text(l10n.notifyDiskThresholdOption(0.95)).tag(0.95)
-                                }
-                                .labelsHidden()
-                                .frame(width: 140)
+                                CapsuleIntStepper(
+                                    value: Binding(
+                                        get: { notifier.memoryThresholdPercent },
+                                        set: { notifier.memoryThresholdPercent = $0 }
+                                    ),
+                                    lowerBound: 60,
+                                    upperBound: 95,
+                                    step: 1,
+                                    unit: "%",
+                                    minTextWidth: 38
+                                )
+                                .disabled(!notifier.memory)
+                                .opacity(notifier.memory ? 1.0 : 0.45)
+
+                                Toggle("", isOn: $notifier.memory).labelsHidden()
+                            }
+                        }
+                        PharosListDivider()
+                        PharosSettingRow(
+                            title: l10n.notifyBloat,
+                            systemImage: "exclamationmark.triangle",
+                            caption: l10n.notifyBloatCaption(notifier.bloatThresholdMB)
+                        ) {
+                            HStack(spacing: 10) {
+                                CapsuleIntStepper(
+                                    value: $notifier.bloatThresholdMB,
+                                    lowerBound: 200,
+                                    upperBound: 2000,
+                                    step: 100,
+                                    unit: " MB",
+                                    minTextWidth: 54
+                                )
+                                .disabled(!notifier.bloat)
+                                .opacity(notifier.bloat ? 1.0 : 0.45)
+
+                                Toggle("", isOn: $notifier.bloat).labelsHidden()
+                            }
+                        }
+                        PharosListDivider()
+                        PharosSettingRow(
+                            title: l10n.notifyThermal,
+                            systemImage: "thermometer.sun",
+                            caption: l10n.notifyThermalCaption(notifier.thermalThresholdCelsius)
+                        ) {
+                            HStack(spacing: 10) {
+                                CapsuleIntStepper(
+                                    value: Binding(
+                                        get: { notifier.thermalThresholdCelsius },
+                                        set: { notifier.thermalThresholdCelsius = $0 }
+                                    ),
+                                    lowerBound: 65,
+                                    upperBound: 105,
+                                    step: 1,
+                                    unit: "°C",
+                                    minTextWidth: 40
+                                )
+                                .disabled(!notifier.thermal)
+                                .opacity(notifier.thermal ? 1.0 : 0.45)
+
+                                Toggle("", isOn: $notifier.thermal).labelsHidden()
+                            }
+                        }
+                        PharosListDivider()
+                        PharosSettingRow(
+                            title: l10n.notifyDisk,
+                            systemImage: "internaldrive",
+                            caption: l10n.notifyDiskCaption(notifier.diskThresholdPercent)
+                        ) {
+                            HStack(spacing: 10) {
+                                CapsuleIntStepper(
+                                    value: Binding(
+                                        get: { notifier.diskThresholdPercent },
+                                        set: { notifier.diskThresholdPercent = $0 }
+                                    ),
+                                    lowerBound: 65,
+                                    upperBound: 98,
+                                    step: 1,
+                                    unit: "%",
+                                    minTextWidth: 38
+                                )
+                                .disabled(!notifier.disk)
+                                .opacity(notifier.disk ? 1.0 : 0.45)
 
                                 Toggle("", isOn: $notifier.disk).labelsHidden()
                             }
@@ -616,6 +683,27 @@ struct MainSettingsView: View {
                         PharosListDivider()
                         PharosSettingRow(title: l10n.notifyAppUpdate, systemImage: "sparkles") {
                             Toggle("", isOn: $notifier.appUpdate).labelsHidden()
+                        }
+
+                        if notifier.memoryThresholdPercent != 85
+                            || notifier.bloatThresholdMB != 500
+                            || notifier.thermalThresholdCelsius != 85
+                            || notifier.diskThresholdPercent != 90 {
+                            PharosListDivider()
+                            HStack {
+                                Spacer()
+                                Button {
+                                    notifier.memoryThreshold = AlertState.memoryUsedFraction
+                                    notifier.thermalThreshold = AlertState.thermalTriggerCelsius
+                                    notifier.bloatThresholdMB = 500
+                                    notifier.diskThreshold = 0.90
+                                } label: {
+                                    Text(l10n.notifyResetThresholds)
+                                        .font(PharosFont.caption)
+                                        .foregroundStyle(PharosColor.accent)
+                                }
+                                .buttonStyle(.borderless)
+                            }
                         }
 
                         if notifier.denied && notifier.anyEnabled {
@@ -633,18 +721,26 @@ struct MainSettingsView: View {
                 }
             }
 
-            // 6.5 Lid-Closed Cutoff Ranges
+            // 6.5 Lid-Closed Guard Ranges (auto-saved)
             VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                HStack {
+                HStack(spacing: PharosSpacing.s) {
                     SettingsSectionHeader(title: l10n.clamshellRangeSettingsTitle, systemImage: "laptopcomputer")
+
+                    if fanStore.clamshellRangeLastSavedAt != nil {
+                        Label(l10n.autoSavedBadge, systemImage: "checkmark.circle.fill")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(PharosColor.success)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(PharosColor.success.opacity(0.12)))
+                            .transition(.opacity)
+                    }
+
                     Spacer()
                     if fanStore.clamshellThermalMin != 78 || fanStore.clamshellThermalMax != 94
                         || fanStore.clamshellBatteryMin != 10 || fanStore.clamshellBatteryMax != 50 {
                         Button {
-                            fanStore.clamshellThermalMin = 78
-                            fanStore.clamshellThermalMax = 94
-                            fanStore.clamshellBatteryMin = 10
-                            fanStore.clamshellBatteryMax = 50
+                            fanStore.resetClamshellRanges()
                         } label: {
                             Text(l10n.clamshellRangeReset)
                                 .font(PharosFont.caption)
@@ -656,6 +752,7 @@ struct MainSettingsView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                .animation(.easeInOut(duration: 0.2), value: fanStore.clamshellRangeLastSavedAt)
 
                 PharosCard(padding: 14) {
                     VStack(spacing: 10) {
@@ -1481,7 +1578,51 @@ struct ReleaseNotesSheetView: View {
     }
 }
 
-/// Paired min–max compact capsule steppers for customizing wheel threshold ranges safely.
+/// Compact capsule stepper shared by alert thresholds and range bounds.
+private struct CapsuleIntStepper: View {
+    @Binding var value: Int
+    let lowerBound: Int
+    let upperBound: Int
+    let step: Int
+    let unit: String
+    var minTextWidth: CGFloat = 34
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Button {
+                value = max(lowerBound, value - step)
+            } label: {
+                Image(systemName: "minus")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 20, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value <= lowerBound)
+
+            Text("\(value)\(unit)")
+                .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                .foregroundStyle(PharosColor.textPrimary)
+                .frame(minWidth: minTextWidth)
+
+            Button {
+                value = min(upperBound, value + step)
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 9, weight: .bold))
+                    .frame(width: 20, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(value >= upperBound)
+        }
+        .padding(.horizontal, 4)
+        .background(Capsule(style: .continuous).fill(PharosColor.fill))
+        .overlay(Capsule(style: .continuous).strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
+    }
+}
+
+/// Paired min–max compact capsule steppers for customizing guard threshold ranges safely.
 private struct RangeBoundSteppers: View {
     @Binding var minValue: Int
     @Binding var maxValue: Int
@@ -1493,55 +1634,25 @@ private struct RangeBoundSteppers: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            singleStepper(
+            CapsuleIntStepper(
                 value: $minValue,
                 lowerBound: hardMin,
-                upperBound: maxValue - minSpan
+                upperBound: maxValue - minSpan,
+                step: step,
+                unit: unit
             )
 
             Text("–")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(PharosColor.textTertiary)
 
-            singleStepper(
+            CapsuleIntStepper(
                 value: $maxValue,
                 lowerBound: minValue + minSpan,
-                upperBound: hardMax
+                upperBound: hardMax,
+                step: step,
+                unit: unit
             )
         }
-    }
-
-    private func singleStepper(value: Binding<Int>, lowerBound: Int, upperBound: Int) -> some View {
-        HStack(spacing: 2) {
-            Button {
-                value.wrappedValue = max(lowerBound, value.wrappedValue - step)
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 20, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(value.wrappedValue <= lowerBound)
-
-            Text("\(value.wrappedValue)\(unit)")
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(PharosColor.textPrimary)
-                .frame(minWidth: 34)
-
-            Button {
-                value.wrappedValue = min(upperBound, value.wrappedValue + step)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 20, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(value.wrappedValue >= upperBound)
-        }
-        .padding(.horizontal, 4)
-        .background(Capsule(style: .continuous).fill(PharosColor.fill))
-        .overlay(Capsule(style: .continuous).strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
     }
 }

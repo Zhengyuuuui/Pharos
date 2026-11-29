@@ -187,8 +187,18 @@ struct VerticalMechanicalWheel: View {
             }
         }
         .onDisappear {
-            scrollCommitTask?.cancel()
-            scrollCommitTask = nil
+            if isDragging || dragStartValue != nil || scrollCommitTask != nil {
+                let pendingTick = clampTick(Int(continuousValue.rounded()))
+                scrollCommitTask?.cancel()
+                scrollCommitTask = nil
+                dragStartValue = nil
+                isDragging = false
+                lastHapticTick = nil
+                onScrubChange?(nil)
+                if pendingTick != value {
+                    value = pendingTick
+                }
+            }
         }
     }
 

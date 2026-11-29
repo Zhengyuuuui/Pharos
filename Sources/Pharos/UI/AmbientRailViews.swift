@@ -371,7 +371,9 @@ struct BatteryThermalInspectorView: View {
                 return (nil, false)
             }
         }()
-        let wattsString = String(format: "%.1f", abs(r.watts))
+        let powerSummary = SystemPowerSummary.evaluate(thermals: thermals, battery: r)
+        let wattsString = powerSummary.systemWatts.map { String(format: "%.1f", $0) }
+            ?? String(format: "%.1f", abs(r.watts))
 
         VStack(spacing: 8) {
             // [Block 1] 散热节流安全裕度仪 (Medium 卡, 约 120pt)

@@ -143,6 +143,10 @@ public struct BatteryReading: Equatable, Sendable, Codable {
     public var notChargingReason: Int?
     /// Physical settling delay in seconds reported by the PMU (typically 120s).
     public var postChargeWaitSeconds: Int?
+    /// Whole-machine load reported by AppleSmartBattery PowerTelemetryData (Watts).
+    public var systemLoadWatts: Double?
+    /// Adapter power input reported by AppleSmartBattery PowerTelemetryData (Watts).
+    public var systemPowerInWatts: Double?
 
     public init(
         currentPercent: Int = 100,
@@ -166,7 +170,9 @@ public struct BatteryReading: Equatable, Sendable, Codable {
         systemChargeLimit: Int? = nil,
         systemChargeLimitReason: String? = nil,
         notChargingReason: Int? = nil,
-        postChargeWaitSeconds: Int? = nil
+        postChargeWaitSeconds: Int? = nil,
+        systemLoadWatts: Double? = nil,
+        systemPowerInWatts: Double? = nil
     ) {
         self.currentPercent = currentPercent
         self.remainingCapacity = remainingCapacity
@@ -190,6 +196,8 @@ public struct BatteryReading: Equatable, Sendable, Codable {
         self.systemChargeLimitReason = systemChargeLimitReason
         self.notChargingReason = notChargingReason
         self.postChargeWaitSeconds = postChargeWaitSeconds
+        self.systemLoadWatts = systemLoadWatts
+        self.systemPowerInWatts = systemPowerInWatts
     }
 
     /// Whether an internal battery is installed on this Mac (e.g. MacBook Pro / Air).

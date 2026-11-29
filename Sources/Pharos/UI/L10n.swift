@@ -305,17 +305,33 @@ final class L10n: ObservableObject {
 
     // Notifications
     var notificationsTitle: String { en ? "Notifications" : "通知" }
-    var notifyMemory: String { en ? "Memory pressure becomes high" : "内存压力升高时" }
-    var notifyDisk: String { en ? "A disk is almost full" : "磁盘快满预警" }
+    var notifyMemory: String { en ? "Memory usage or pressure alert" : "内存占用过载预警" }
+    var notifyDisk: String { en ? "Startup disk space alert" : "磁盘快满预警" }
     var notifyFavoriteExit: String { en ? "A favorite project stops unexpectedly" : "常用项目意外停止时" }
-    var notifyThermal: String { en ? "Chip temperature overheat (≥ 85°C)" : "芯片高温过热预警（≥ 85°C）" }
-    var notifyBloat: String { en ? "Daemon memory bloat (≥ 500 MB)" : "守护进程内存异常膨胀（≥ 500 MB）" }
+    var notifyThermal: String { en ? "Chip temperature overheat alert" : "芯片高温过热预警" }
+    var notifyBloat: String { en ? "Daemon memory bloat alert" : "守护进程内存异常膨胀预警" }
     var notifyAppUpdate: String { en ? "When an app update is available" : "发现应用新版本推送" }
+    func notifyMemoryCaption(_ pct: Int) -> String {
+        en ? "Alert when memory usage reaches ≥ \(pct)% or pressure turns critical"
+           : "内存占用达 ≥ \(pct)% 或系统压力严重时触发提示"
+    }
+    func notifyThermalCaption(_ celsius: Int) -> String {
+        en ? "Alert when peak CPU / GPU temperature reaches ≥ \(celsius)°C"
+           : "CPU / GPU 峰值温度达 ≥ \(celsius)°C 时触发提示"
+    }
+    func notifyBloatCaption(_ mb: Int) -> String {
+        en ? "Alert when reclaimable background daemon bloat reaches ≥ \(mb) MB"
+           : "可回收的失控后台进程内存达 ≥ \(mb) MB 时触发提示"
+    }
+    func notifyDiskCaption(_ pct: Int) -> String {
+        en ? "Alert when startup volume usage reaches ≥ \(pct)%"
+           : "启动磁盘已用空间达 ≥ \(pct)% 时触发提示"
+    }
+    var autoSavedBadge: String { en ? "Auto-saved" : "已自动保存" }
+    var notifyResetThresholds: String { en ? "Reset Thresholds" : "恢复默认阈值" }
     var notifyDiskThresholdTitle: String { en ? "Disk warning threshold" : "磁盘空间预警阈值" }
     func notifyDiskThresholdOption(_ t: Double) -> String {
-        if t <= 0.86 { return en ? "85% (Aggressive)" : "85% (更积极)" }
-        if t <= 0.91 { return en ? "90% (Recommended)" : "90% (推荐)" }
-        return en ? "95% (Critical)" : "95% (紧凑)"
+        "\(Int((t * 100).rounded()))%"
     }
     var sendTestNotification: String { en ? "Send Test Notification" : "发送测试通知" }
     var enableAllNotifications: String { en ? "Enable All" : "全部开启" }
@@ -940,6 +956,144 @@ final class L10n: ObservableObject {
     }
     var openEnergySettings: String { en ? "Energy Mode Settings…" : "能耗模式设置…" }
 
+    // System Power & Energy (8th tile in Temperatures grid + detail popover)
+    var systemPowerTileTitle: String { en ? "System Power" : "整机功耗" }
+    var systemPowerCurrentTitle: String { en ? "System Draw" : "整机实时功耗" }
+    var batteryConsumptionTitle: String { en ? "Battery Impact" : "电池实际消耗" }
+    var equivalentConsumptionTitle: String { en ? "Equivalent Drain" : "对应耗电速率" }
+    var systemPowerTapHint: String {
+        en ? "Click for full power & battery drain breakdown" : "点击查看详细功率流向与对应耗电换算"
+    }
+    func systemPowerSourceName(_ kind: SystemPowerSummary.SourceKind) -> String {
+        switch kind {
+        case .smc: return en ? "SMC Total Rail" : "SMC 整机总功耗"
+        case .telemetry: return en ? "PMU Telemetry" : "PMU 功耗遥测"
+        case .batteryDischarge: return en ? "Battery Telemetry" : "电池放电测算"
+        }
+    }
+    func systemPowerLoadLevel(_ level: SystemPowerSummary.LoadLevel) -> String {
+        switch level {
+        case .low: return en ? "Light Load" : "轻载节能"
+        case .moderate: return en ? "Moderate" : "日常负载"
+        case .high: return en ? "Heavy Load" : "高负荷"
+        case .peak: return en ? "Peak Draw" : "满载高耗"
+        }
+    }
+    func powerFlowBadge(_ flow: BatteryPowerFlow, hasBattery: Bool) -> String {
+        guard hasBattery else { return en ? "AC Mains" : "桌面交流" }
+        switch flow {
+        case .passthrough: return en ? "Passthrough" : "直通供电"
+        case .charging: return en ? "Charging" : "充电中"
+        case .supplementing: return en ? "Battery Assist" : "补充放电"
+        case .onBattery: return en ? "On Battery" : "电池供电"
+        }
+    }
+    func tempTileStatus(_ celsius: Double) -> String {
+        if celsius >= 95 { return en ? "Critical" : "过热告警" }
+        if celsius >= 85 { return en ? "High temp" : "温度偏高" }
+        if celsius >= 70 { return en ? "Warm" : "温和偏热" }
+        return en ? "Normal" : "温度正常"
+    }
+
+    func systemPowerTileCompactDrain(_ summary: SystemPowerSummary, watts: Double) -> String {
+        let equiv = summary.equivalentDrainPercentPerHour.map { String(format: "%.1f", $0) }
+        let batRate = summary.actualBatteryRatePercentPerHour.map { String(format: "%.1f", $0) }
+        guard summary.hasBattery else {
+            let mwh = Int((watts * 1000.0 / 60.0).rounded())
+            return en ? "~\(mwh) mWh/min" : "约 \(mwh) mWh/分"
+        }
+        switch summary.powerFlow {
+        case .passthrough:
+            if let equiv {
+                return en ? "0W · ~\(equiv)%/h" : "直通 · ≈\(equiv)%/时"
+            }
+            return en ? "Passthrough · 0W" : "直通 · 未耗电"
+        case .charging:
+            let batW = String(format: "%.0f", summary.actualBatteryWatts)
+            if let equiv {
+                return en ? "+\(batW)W · ~\(equiv)%/h" : "充+\(batW)W · ≈\(equiv)%/时"
+            }
+            return en ? "Charging +\(batW)W" : "充电 +\(batW)W"
+        case .supplementing:
+            if let batRate {
+                return en ? "Assist -\(batRate)%/h" : "补电 -\(batRate)%/时"
+            }
+            return en ? "Draining battery" : "电池补充掉电"
+        case .onBattery:
+            if let equiv, let mins = summary.estimatedRuntimeMinutes {
+                let h = mins / 60
+                let m = mins % 60
+                let shortTime = h > 0 ? "\(h)h\(m)m" : "\(m)m"
+                return en ? "\(equiv)%/h · \(shortTime)" : "耗\(equiv)%/时 · \(shortTime)"
+            }
+            if let equiv {
+                return en ? "Drain \(equiv)%/h" : "耗电 \(equiv)%/时"
+            }
+            return en ? "Discharging" : "电池放电中"
+        }
+    }
+    func systemPowerPerMinute(_ mwh: Int) -> String {
+        en ? "~\(mwh) mWh / min" : "约 \(mwh) mWh/分钟"
+    }
+    var batteryZeroDrainValue: String { "0.0 W" }
+    var batteryPassthroughDetail: String {
+        en ? "Adapter carries load · 0% battery drain" : "适配器直通承载 · 未消耗电池电量"
+    }
+    func batteryChargingRateValue(_ watts: String) -> String { "+\(watts) W" }
+    func batteryDischargingRateValue(_ watts: String) -> String { "-\(watts) W" }
+    func batteryChargingDetail(_ ratePctPerHour: String, adapterInput: String?) -> String {
+        if let adapterInput {
+            return en ? "+\(ratePctPerHour)%/h · Adapter \(adapterInput) W"
+                      : "回充 +\(ratePctPerHour)%/时 · 输入 \(adapterInput) W"
+        }
+        return en ? "Charging at +\(ratePctPerHour)%/h" : "正在回充 +\(ratePctPerHour)%/时"
+    }
+    func batteryDischargingDetail(_ pct: Int, remWh: String, fullWh: String) -> String {
+        en ? "\(pct)% left · \(remWh) / \(fullWh) Wh"
+           : "余 \(pct)% · \(remWh) / \(fullWh) Wh"
+    }
+    func batterySupplementDetail(_ ratePctPerHour: String) -> String {
+        en ? "Exceeds adapter · draining \(ratePctPerHour)%/h"
+           : "超出适配器上限 · 掉电 \(ratePctPerHour)%/时"
+    }
+    func equivalentRateValue(_ pctPerHour: String) -> String {
+        en ? "~\(pctPerHour)%/h" : "≈ \(pctPerHour)%/时"
+    }
+    func equivalentUnpluggedDetail(_ remWh: String, runtime: String) -> String {
+        en ? "If unplugged: ~\(runtime) (\(remWh) Wh)"
+           : "若拔电约可用 \(runtime)（余 \(remWh) Wh）"
+    }
+    func onBatteryRuntimeDetail(_ remWh: String, runtime: String) -> String {
+        en ? "Est. \(runtime) left (\(remWh) Wh)"
+           : "按此功耗约剩 \(runtime)（余 \(remWh) Wh）"
+    }
+    func batteryCapacityDetail(_ pct: Int, remWh: String, fullWh: String) -> String {
+        en ? "Battery \(pct)% · \(remWh) / \(fullWh) Wh"
+           : "电池 \(pct)% · \(remWh) / \(fullWh) Wh"
+    }
+    func energyEquivalenceCaption(_ wh: String, adapterWatts: Int?, adapterInput: String?) -> String {
+        var parts: [String] = [
+            en ? "1 hour at this draw = \(wh) Wh" : "按此功耗运行 1 小时消耗约 \(wh) Wh 电能"
+        ]
+        if let adapterInput {
+            parts.append(en ? "Adapter In \(adapterInput) W" : "适配器输入 \(adapterInput) W")
+        } else if let adapterWatts, adapterWatts > 0 {
+            parts.append(en ? "\(adapterWatts)W adapter" : "\(adapterWatts)W 适配器")
+        }
+        return parts.joined(separator: " · ")
+    }
+    var desktopEnergyRateDetail: String {
+        en ? "Measured whole-Mac board draw" : "由苹果 SMC 实时测得的整机总耗能"
+    }
+    func formatHoursMinutes(_ minutes: Int) -> String {
+        let h = minutes / 60
+        let m = minutes % 60
+        if h > 0 {
+            return en ? "\(h)h \(m)m" : "\(h)小时\(m)分"
+        }
+        return en ? "\(m)m" : "\(m)分钟"
+    }
+
     // Fan control
     var fanControlTitle: String { en ? "Fan control" : "风扇控制" }
     var fanControlIntro: String {
@@ -1037,21 +1191,21 @@ final class L10n: ObservableObject {
            : "Pharos 已退出，已自动恢复系统盒盖休眠。"
     }
     var clamshellRangeSettingsTitle: String {
-        en ? "Lid-Closed Cutoff Ranges" : "盒盖守护滚轮范围"
+        en ? "Lid-Closed Guard Ranges" : "盒盖守护范围"
     }
     var clamshellThermalRangeLabel: String {
         en ? "Thermal Cutoff Range" : "高温自动休眠范围"
     }
     var clamshellThermalRangeHint: String {
-        en ? "Selectable bounds for the thermal wheel (65°C–110°C)"
-           : "自定义高温滚轮可调上下限（硬件安全区间 65°C–110°C）"
+        en ? "Selectable min/max bounds for thermal guard (65°C–110°C), auto-saved"
+           : "自定义高温休眠可选范围（硬件安全区间 65°C–110°C，修改即自动保存）"
     }
     var clamshellBatteryRangeLabel: String {
         en ? "Battery Cutoff Range" : "低电量保护范围"
     }
     var clamshellBatteryRangeHint: String {
-        en ? "Selectable bounds for the battery wheel (5%–60%)"
-           : "自定义低电量滚轮可调上下限（安全区间 5%–60%）"
+        en ? "Selectable min/max bounds for battery guard (5%–60%), auto-saved"
+           : "自定义低电量休眠可选范围（安全区间 5%–60%，修改即自动保存）"
     }
     var clamshellRangeReset: String {
         en ? "Restore Defaults" : "恢复默认"
