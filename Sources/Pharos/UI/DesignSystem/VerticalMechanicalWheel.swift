@@ -7,10 +7,13 @@ import SwiftUI
 struct VerticalMechanicalWheel: View {
     @Binding var value: Int
     let range: ClosedRange<Int>
+    var step: Int = 1
     var majorStep: Int = 5
     var unit: String = ""
     var accentColor: Color = PharosColor.accent
     var isDisabled: Bool = false
+    var wheelWidth: CGFloat = 94
+    var wheelHeight: CGFloat = 54
     var onScrubChange: ((Int?) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,25 +21,25 @@ struct VerticalMechanicalWheel: View {
 
     @State private var isHovering: Bool = false
     @State private var isDragging: Bool = false
-    @State private var continuousValue: Double = 0
-    @State private var dragStartValue: Double? = nil
+    @State private var continuousIndex: Double = 0
+    @State private var dragStartIndex: Double? = nil
     @State private var lastHapticTick: Int? = nil
     @State private var scrollCommitTask: Task<Void, Never>? = nil
 
-    private let wheelWidth: CGFloat = 94
-    private let wheelHeight: CGFloat = 54
     private let rowPitch: CGFloat = 18.5
 
-    private var displayedContinuous: Double {
-        (isDragging || dragStartValue != nil || scrollCommitTask != nil) ? continuousValue : Double(value)
+    private var effectiveStep: Int { max(1, step) }
+
+    private var maxIndex: Int {
+        max(0, (range.upperBound - range.lowerBound) / effectiveStep)
     }
 
-    private var currentTick: Int {
-        clampTick(Int(displayedContinuous.rounded()))
+    private var displayedContinuousIndex: Double {
+        (isDragging || dragStartIndex != nil || scrollCommitTask != nil) ? continuousIndex : index(for: value)
     }
 
     var body: some View {
-        let centerOffset = displayedContinuous
+        let centerIdx = displayedContinuousIndex
 
         ZStack {
             // Recessed cylindrical drum well
@@ -51,13 +54,14 @@ struct VerticalMechanicalWheel: View {
 
             // Rolling numbers + side mechanical ticks
             ZStack {
-                ForEach(visibleTicks(around: centerOffset), id: \.self) { tick in
-                    let delta = Double(tick) - centerOffset
+                ForEach(visibleIndices(around: centerIdx), id: \.self) { idx in
+                    let tick = tickValue(at: idx)
+                    let delta = Double(idx) - centerIdx
                     let absDelta = abs(delta)
                     let scale = max(0.72, 1.0 - absDelta * 0.18)
                     let opacity = max(0.0, 1.0 - absDelta * 0.50)
                     let isCenter = absDelta < 0.45
-                    let isMajor = (tick - range.lowerBound) % majorStep == 0
+                    let isMajor = (tick - range.lowerBound) % max(effectiveStep, majorStep) == 0
                     let tickLen: CGFloat = isCenter ? 10 : (isMajor ? 7 : 4.5)
 
                     HStack(spacing: 0) {
@@ -70,8 +74,10 @@ struct VerticalMechanicalWheel: View {
                         Spacer(minLength: 2)
 
                         Text("\(tick)\(unit)")
-                            .font(.system(size: isCenter ? 13 : 11, weight: isCenter ? .bold : .medium).monospacedDigit())
+                            .font(.system(size: isCenter ? 12.5 : 10.5, weight: isCenter ? .bold : .medium).monospacedDigit())
                             .foregroundStyle(isCenter ? accentColor : PharosColor.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
 
                         Spacer(minLength: 2)
 
@@ -136,134 +142,154 @@ struct VerticalMechanicalWheel: View {
             DragGesture(minimumDistance: 0)
                 .onChanged { drag in
                     guard !isDisabled else { return }
-                    if dragStartValue == nil {
-                        dragStartValue = Double(value)
-                        continuousValue = Double(value)
-                        lastHapticTick = value
+                    if dragStartIndex == nil {
+                        let startIdx = index(for: value)
+                        dragStartIndex = startIdx
+                        continuousIndex = startIdx
+                        lastHapticTick = clampTick(value)
                         isDragging = true
                     }
-                    guard let base = dragStartValue else { return }
-                    let next = clampContinuous(base - Double(drag.translation.height) / Double(rowPitch))
-                    continuousValue = next
-                    let snapped = clampTick(Int(next.rounded()))
-                    onScrubChange?(snapped)
-                    if lastHapticTick != snapped {
-                        lastHapticTick = snapped
+                    guard let base = dragStartIndex else { return }
+                    let next = clampContinuousIndex(base - Double(drag.translation.height) / Double(rowPitch))
+                    continuousIndex = next
+                    let snappedVal = tickValue(at: clampIndex(Int(next.rounded())))
+                    onScrubChange?(snappedVal)
+                    if lastHapticTick != snappedVal {
+                        lastHapticTick = snappedVal
                         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                     }
                 }
                 .onEnded { drag in
                     guard !isDisabled else { return }
-                    let finalTick: Int
+                    let finalIdx: Int
                     if abs(drag.translation.height) < 3 {
-                        // Quick click on top or bottom third steps -1 / +1
+                        let baseIdx = clampIndex(Int(index(for: value).rounded()))
                         if drag.location.y < wheelHeight * 0.34 {
-                            finalTick = clampTick(value - 1)
+                            finalIdx = clampIndex(baseIdx - 1)
                         } else if drag.location.y > wheelHeight * 0.66 {
-                            finalTick = clampTick(value + 1)
+                            finalIdx = clampIndex(baseIdx + 1)
                         } else {
-                            finalTick = value
+                            finalIdx = baseIdx
                         }
                     } else {
-                        finalTick = clampTick(Int(continuousValue.rounded()))
+                        finalIdx = clampIndex(Int(continuousIndex.rounded()))
                     }
 
-                    dragStartValue = nil
+                    dragStartIndex = nil
                     isDragging = false
                     lastHapticTick = nil
                     onScrubChange?(nil)
-                    commitValue(finalTick)
+                    commitIndex(finalIdx)
                 }
         )
         .opacity(isDisabled ? 0.50 : 1.0)
         .onAppear {
-            continuousValue = Double(value)
+            continuousIndex = index(for: value)
         }
         .onChange(of: value) { _, newValue in
             if !isDragging && scrollCommitTask == nil {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
-                    continuousValue = Double(newValue)
+                    continuousIndex = index(for: newValue)
                 }
             }
         }
+        .onChange(of: range) { _, _ in
+            if !isDragging && scrollCommitTask == nil {
+                continuousIndex = index(for: value)
+            }
+        }
         .onDisappear {
-            if isDragging || dragStartValue != nil || scrollCommitTask != nil {
-                let pendingTick = clampTick(Int(continuousValue.rounded()))
+            if isDragging || dragStartIndex != nil || scrollCommitTask != nil {
+                let pendingVal = tickValue(at: clampIndex(Int(continuousIndex.rounded())))
                 scrollCommitTask?.cancel()
                 scrollCommitTask = nil
-                dragStartValue = nil
+                dragStartIndex = nil
                 isDragging = false
                 lastHapticTick = nil
                 onScrubChange?(nil)
-                if pendingTick != value {
-                    value = pendingTick
+                if pendingVal != value {
+                    value = pendingVal
                 }
             }
         }
     }
 
-    private func visibleTicks(around center: Double) -> [Int] {
-        let low = clampTick(Int(floor(center)) - 2)
-        let high = clampTick(Int(ceil(center)) + 2)
-        guard low <= high else { return [value] }
+    private func visibleIndices(around centerIdx: Double) -> [Int] {
+        let low = clampIndex(Int(floor(centerIdx)) - 2)
+        let high = clampIndex(Int(ceil(centerIdx)) + 2)
+        guard low <= high else { return [clampIndex(Int(centerIdx.rounded()))] }
         return Array(low...high)
     }
 
     private func handleScrollDelta(deltaY: CGFloat, ended: Bool) {
         if scrollCommitTask == nil && !isDragging {
-            continuousValue = Double(value)
-            lastHapticTick = value
+            continuousIndex = index(for: value)
+            lastHapticTick = clampTick(value)
         }
 
         if deltaY != 0 {
-            let next = clampContinuous(continuousValue - Double(deltaY) / Double(rowPitch))
-            continuousValue = next
-            let snapped = clampTick(Int(next.rounded()))
-            onScrubChange?(snapped)
-            if lastHapticTick != snapped {
-                lastHapticTick = snapped
+            let next = clampContinuousIndex(continuousIndex - Double(deltaY) / Double(rowPitch))
+            continuousIndex = next
+            let snappedVal = tickValue(at: clampIndex(Int(next.rounded())))
+            onScrubChange?(snappedVal)
+            if lastHapticTick != snappedVal {
+                lastHapticTick = snappedVal
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             }
         }
 
         scrollCommitTask?.cancel()
         if ended {
-            let finalTick = clampTick(Int(continuousValue.rounded()))
+            let finalIdx = clampIndex(Int(continuousIndex.rounded()))
             scrollCommitTask = nil
             lastHapticTick = nil
             onScrubChange?(nil)
-            commitValue(finalTick)
+            commitIndex(finalIdx)
         } else {
             // Auto-snap and commit cleanly after momentum or discrete mouse-wheel pause
             scrollCommitTask = Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 160_000_000)
                 guard !Task.isCancelled else { return }
-                let finalTick = clampTick(Int(continuousValue.rounded()))
+                let finalIdx = clampIndex(Int(continuousIndex.rounded()))
                 scrollCommitTask = nil
                 lastHapticTick = nil
                 onScrubChange?(nil)
-                commitValue(finalTick)
+                commitIndex(finalIdx)
             }
         }
     }
 
-    private func commitValue(_ tick: Int) {
-        let clamped = clampTick(tick)
-        if clamped != value {
+    private func commitIndex(_ idx: Int) {
+        let clampedIdx = clampIndex(idx)
+        let targetValue = tickValue(at: clampedIdx)
+        if targetValue != value {
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-            value = clamped
+            value = targetValue
         }
         withAnimation(.spring(response: 0.22, dampingFraction: 0.82)) {
-            continuousValue = Double(clamped)
+            continuousIndex = Double(clampedIdx)
         }
+    }
+
+    private func index(for rawValue: Int) -> Double {
+        let clamped = clampTick(rawValue)
+        return clampContinuousIndex(Double(clamped - range.lowerBound) / Double(effectiveStep))
+    }
+
+    private func tickValue(at idx: Int) -> Int {
+        clampTick(range.lowerBound + clampIndex(idx) * effectiveStep)
+    }
+
+    private func clampIndex(_ idx: Int) -> Int {
+        min(max(idx, 0), maxIndex)
+    }
+
+    private func clampContinuousIndex(_ idx: Double) -> Double {
+        min(max(idx, 0.0), Double(maxIndex))
     }
 
     private func clampTick(_ t: Int) -> Int {
         min(max(t, range.lowerBound), range.upperBound)
-    }
-
-    private func clampContinuous(_ v: Double) -> Double {
-        min(max(v, Double(range.lowerBound)), Double(range.upperBound))
     }
 }
 

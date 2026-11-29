@@ -320,6 +320,10 @@ struct MainSettingsView: View {
     @State private var backupMessage: String? = nil
     @State private var showResetAlert = false
     @State private var showReleaseNotesSheet = false
+    @State private var scrubbingMemoryThreshold: Int? = nil
+    @State private var scrubbingBloatThreshold: Int? = nil
+    @State private var scrubbingThermalThreshold: Int? = nil
+    @State private var scrubbingDiskThreshold: Int? = nil
 
     var body: some View {
         PharosPage {
@@ -587,22 +591,23 @@ struct MainSettingsView: View {
                         PharosSettingRow(
                             title: l10n.notifyMemory,
                             systemImage: "memorychip",
-                            caption: l10n.notifyMemoryCaption(notifier.memoryThresholdPercent)
+                            caption: l10n.notifyMemoryCaption(scrubbingMemoryThreshold ?? notifier.memoryThresholdPercent)
                         ) {
                             HStack(spacing: 10) {
-                                CapsuleIntStepper(
+                                VerticalMechanicalWheel(
                                     value: Binding(
                                         get: { notifier.memoryThresholdPercent },
                                         set: { notifier.memoryThresholdPercent = $0 }
                                     ),
-                                    lowerBound: 60,
-                                    upperBound: 95,
-                                    step: 1,
+                                    range: 60...95,
+                                    majorStep: 5,
                                     unit: "%",
-                                    minTextWidth: 38
+                                    accentColor: PharosColor.accent,
+                                    isDisabled: !notifier.memory,
+                                    wheelWidth: 94,
+                                    wheelHeight: 52,
+                                    onScrubChange: { scrubbingMemoryThreshold = $0 }
                                 )
-                                .disabled(!notifier.memory)
-                                .opacity(notifier.memory ? 1.0 : 0.45)
 
                                 Toggle("", isOn: $notifier.memory).labelsHidden()
                             }
@@ -611,19 +616,21 @@ struct MainSettingsView: View {
                         PharosSettingRow(
                             title: l10n.notifyBloat,
                             systemImage: "exclamationmark.triangle",
-                            caption: l10n.notifyBloatCaption(notifier.bloatThresholdMB)
+                            caption: l10n.notifyBloatCaption(scrubbingBloatThreshold ?? notifier.bloatThresholdMB)
                         ) {
                             HStack(spacing: 10) {
-                                CapsuleIntStepper(
+                                VerticalMechanicalWheel(
                                     value: $notifier.bloatThresholdMB,
-                                    lowerBound: 200,
-                                    upperBound: 2000,
+                                    range: 200...2000,
                                     step: 100,
+                                    majorStep: 500,
                                     unit: " MB",
-                                    minTextWidth: 54
+                                    accentColor: PharosColor.warning,
+                                    isDisabled: !notifier.bloat,
+                                    wheelWidth: 98,
+                                    wheelHeight: 52,
+                                    onScrubChange: { scrubbingBloatThreshold = $0 }
                                 )
-                                .disabled(!notifier.bloat)
-                                .opacity(notifier.bloat ? 1.0 : 0.45)
 
                                 Toggle("", isOn: $notifier.bloat).labelsHidden()
                             }
@@ -632,22 +639,23 @@ struct MainSettingsView: View {
                         PharosSettingRow(
                             title: l10n.notifyThermal,
                             systemImage: "thermometer.sun",
-                            caption: l10n.notifyThermalCaption(notifier.thermalThresholdCelsius)
+                            caption: l10n.notifyThermalCaption(scrubbingThermalThreshold ?? notifier.thermalThresholdCelsius)
                         ) {
                             HStack(spacing: 10) {
-                                CapsuleIntStepper(
+                                VerticalMechanicalWheel(
                                     value: Binding(
                                         get: { notifier.thermalThresholdCelsius },
                                         set: { notifier.thermalThresholdCelsius = $0 }
                                     ),
-                                    lowerBound: 65,
-                                    upperBound: 105,
-                                    step: 1,
+                                    range: 65...105,
+                                    majorStep: 5,
                                     unit: "°C",
-                                    minTextWidth: 40
+                                    accentColor: PharosColor.warning,
+                                    isDisabled: !notifier.thermal,
+                                    wheelWidth: 94,
+                                    wheelHeight: 52,
+                                    onScrubChange: { scrubbingThermalThreshold = $0 }
                                 )
-                                .disabled(!notifier.thermal)
-                                .opacity(notifier.thermal ? 1.0 : 0.45)
 
                                 Toggle("", isOn: $notifier.thermal).labelsHidden()
                             }
@@ -656,22 +664,23 @@ struct MainSettingsView: View {
                         PharosSettingRow(
                             title: l10n.notifyDisk,
                             systemImage: "internaldrive",
-                            caption: l10n.notifyDiskCaption(notifier.diskThresholdPercent)
+                            caption: l10n.notifyDiskCaption(scrubbingDiskThreshold ?? notifier.diskThresholdPercent)
                         ) {
                             HStack(spacing: 10) {
-                                CapsuleIntStepper(
+                                VerticalMechanicalWheel(
                                     value: Binding(
                                         get: { notifier.diskThresholdPercent },
                                         set: { notifier.diskThresholdPercent = $0 }
                                     ),
-                                    lowerBound: 65,
-                                    upperBound: 98,
-                                    step: 1,
+                                    range: 65...98,
+                                    majorStep: 5,
                                     unit: "%",
-                                    minTextWidth: 38
+                                    accentColor: .teal,
+                                    isDisabled: !notifier.disk,
+                                    wheelWidth: 94,
+                                    wheelHeight: 52,
+                                    onScrubChange: { scrubbingDiskThreshold = $0 }
                                 )
-                                .disabled(!notifier.disk)
-                                .opacity(notifier.disk ? 1.0 : 0.45)
 
                                 Toggle("", isOn: $notifier.disk).labelsHidden()
                             }
@@ -761,14 +770,15 @@ struct MainSettingsView: View {
                             systemImage: "thermometer.medium",
                             caption: l10n.clamshellThermalRangeHint
                         ) {
-                            RangeBoundSteppers(
+                            RangeBoundWheels(
                                 minValue: $fanStore.clamshellThermalMin,
                                 maxValue: $fanStore.clamshellThermalMax,
                                 hardMin: Int(ClamshellPolicy.minThermalAbortCelsius),
                                 hardMax: Int(ClamshellPolicy.maxThermalAbortCelsius),
                                 minSpan: 4,
-                                step: 1,
-                                unit: "°C"
+                                majorStep: 5,
+                                unit: "°C",
+                                accentColor: PharosColor.warning
                             )
                         }
 
@@ -779,14 +789,15 @@ struct MainSettingsView: View {
                             systemImage: "battery.25",
                             caption: l10n.clamshellBatteryRangeHint
                         ) {
-                            RangeBoundSteppers(
+                            RangeBoundWheels(
                                 minValue: $fanStore.clamshellBatteryMin,
                                 maxValue: $fanStore.clamshellBatteryMax,
                                 hardMin: ClamshellPolicy.minBatteryFloorPercent,
                                 hardMax: ClamshellPolicy.maxBatteryFloorPercent,
                                 minSpan: 5,
-                                step: 1,
-                                unit: "%"
+                                majorStep: 5,
+                                unit: "%",
+                                accentColor: PharosColor.success
                             )
                         }
                     }
@@ -1578,80 +1589,41 @@ struct ReleaseNotesSheetView: View {
     }
 }
 
-/// Compact capsule stepper shared by alert thresholds and range bounds.
-private struct CapsuleIntStepper: View {
-    @Binding var value: Int
-    let lowerBound: Int
-    let upperBound: Int
-    let step: Int
-    let unit: String
-    var minTextWidth: CGFloat = 34
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button {
-                value = max(lowerBound, value - step)
-            } label: {
-                Image(systemName: "minus")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 20, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(value <= lowerBound)
-
-            Text("\(value)\(unit)")
-                .font(.system(size: 11, weight: .semibold).monospacedDigit())
-                .foregroundStyle(PharosColor.textPrimary)
-                .frame(minWidth: minTextWidth)
-
-            Button {
-                value = min(upperBound, value + step)
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 9, weight: .bold))
-                    .frame(width: 20, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(value >= upperBound)
-        }
-        .padding(.horizontal, 4)
-        .background(Capsule(style: .continuous).fill(PharosColor.fill))
-        .overlay(Capsule(style: .continuous).strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
-    }
-}
-
-/// Paired min–max compact capsule steppers for customizing guard threshold ranges safely.
-private struct RangeBoundSteppers: View {
+/// Paired min–max vertical clock-drum wheels for customizing guard threshold ranges safely.
+private struct RangeBoundWheels: View {
     @Binding var minValue: Int
     @Binding var maxValue: Int
     let hardMin: Int
     let hardMax: Int
     let minSpan: Int
-    let step: Int
+    let majorStep: Int
     let unit: String
+    let accentColor: Color
 
     var body: some View {
         HStack(spacing: 6) {
-            CapsuleIntStepper(
+            VerticalMechanicalWheel(
                 value: $minValue,
-                lowerBound: hardMin,
-                upperBound: maxValue - minSpan,
-                step: step,
-                unit: unit
+                range: hardMin...max(hardMin, maxValue - minSpan),
+                majorStep: majorStep,
+                unit: unit,
+                accentColor: accentColor,
+                wheelWidth: 86,
+                wheelHeight: 50
             )
 
             Text("–")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(PharosColor.textTertiary)
 
-            CapsuleIntStepper(
+            VerticalMechanicalWheel(
                 value: $maxValue,
-                lowerBound: minValue + minSpan,
-                upperBound: hardMax,
-                step: step,
-                unit: unit
+                range: min(hardMax, minValue + minSpan)...hardMax,
+                majorStep: majorStep,
+                unit: unit,
+                accentColor: accentColor,
+                wheelWidth: 86,
+                wheelHeight: 50
             )
         }
     }
