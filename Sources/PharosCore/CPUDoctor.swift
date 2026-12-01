@@ -102,8 +102,13 @@ public final class CPURateTracker: @unchecked Sendable {
         let nowSec = now.timeIntervalSince1970
         let prev = previousSamples[pid]
 
-        if let prev, (nowSec - prev.timestamp) >= 0.2 {
+        if let prev {
             let dt = nowSec - prev.timestamp
+            // Re-reads within < 0.2s (or re-evaluations with identical scan timestamp) must preserve
+            // the last smoothed rate rather than falling through and wiping it back to 0.0%.
+            guard dt >= 0.2 else {
+                return prev.smoothedCpuPercent
+            }
             let dCpuNs = cpuTimeNs >= prev.cpuTimeNs ? (cpuTimeNs - prev.cpuTimeNs) : 0
             let dCpuSec = Double(dCpuNs) / 1_000_000_000.0
             let instantPct = max(0.0, (dCpuSec / dt) * 100.0)
@@ -165,6 +170,38 @@ public final class CPURateTracker: @unchecked Sendable {
 
 /// Pure-logic engine diagnosing runaway high-load tasks and orphaned background scripts.
 public enum CPUDoctor {
+    private static let shellOrWrapperNames: Set<String> = [
+        "zsh", "bash", "sh", "dash", "fish", "csh", "tcsh", "ksh",
+        "env", "nohup", "caffeinate", "timeout", "gtimeout",
+        "uv", "npx", "bunx", "pnpm", "yarn", "poetry", "pipenv", "pdm", "hatch"
+    ]
+
+    /// True if `process` was directly reparented to PID 1, or is wrapped by a shell/launcher
+    /// chain (`zsh -c` / `uv` / `nohup`) whose outer shell was detached/reparented to PID 1.
+    public static func hasDetachedOrphanAncestor(
+        _ process: ProcessSnapshot,
+        byPID: [Int32: ProcessSnapshot]
+    ) -> Bool {
+        if process.ppid == 1 { return true }
+        var currentPPID = process.ppid
+        var visited: Set<Int32> = [process.pid]
+        for _ in 0..<6 {
+            guard currentPPID > 1, !visited.contains(currentPPID), let parent = byPID[currentPPID] else {
+                return false
+            }
+            visited.insert(currentPPID)
+            let parentName = parent.name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            guard shellOrWrapperNames.contains(parentName) else {
+                return false
+            }
+            if parent.ppid == 1 {
+                return true
+            }
+            currentPPID = parent.ppid
+        }
+        return false
+    }
+
     public static func formatDuration(_ seconds: Double) -> String {
         let s = Int(seconds)
         if s < 60 { return "\(max(0, s))s" }
@@ -192,6 +229,11 @@ public enum CPUDoctor {
 
         let activePIDs = Set(processes.map(\.pid))
         rateTracker.prune(activePIDs: activePIDs)
+        var processByPID: [Int32: ProcessSnapshot] = [:]
+        processByPID.reserveCapacity(processes.count)
+        for p in processes {
+            processByPID[p.pid] = p
+        }
 
         // Thermal-Coupled Dynamic Thresholds
         let temp = chipTemperature ?? 50.0
@@ -245,7 +287,7 @@ public enum CPUDoctor {
             let isCompiler = lowerName.contains("swift-frontend") || lowerName.contains("clang") ||
                 lowerName.contains("rustc") || lowerName == "cargo" || lowerName == "xcodebuild"
 
-            let isOrphan = p.ppid == 1
+            let isOrphan = hasDetachedOrphanAncestor(p, byPID: processByPID)
 
             var isCulprit = false
             var category: CPUCulpritCategory = .highWorkload

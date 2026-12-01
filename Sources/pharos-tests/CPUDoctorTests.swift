@@ -135,6 +135,42 @@ func testCPURateTrackerDifferential() {
     // Second sample at +1s with +0.8s CPU burned -> instant 80% (smoothed ~52-80%)
     let r1 = tracker.sample(pid: 999, cpuTimeNs: 1_800_000_000, startTime: t0, now: t1)
     expect(r1 > 40.0, "differential rate calculation captures active load")
+
+    // Re-evaluating with same timestamp or dt < 0.2s must preserve r1 (never reset to 0%)
+    let rSame = tracker.sample(pid: 999, cpuTimeNs: 1_800_000_000, startTime: t0, now: t1)
+    expectEq(rSame, r1, "same scan timestamp preserves smoothed CPU%")
+    let rShort = tracker.sample(pid: 999, cpuTimeNs: 1_800_000_000, startTime: t0, now: t1.addingTimeInterval(0.1))
+    expectEq(rShort, r1, "sub-200ms re-evaluation preserves smoothed CPU%")
+}
+
+func testCPUDoctorMachTimebaseAndShellOrphanChain() {
+    // 1. Mach timebase conversion: Apple Silicon (125/3 ns/tick -> 24M ticks = 1.0s)
+    expectEq(ProcessScanner.ticksToNanoseconds(24_000_000, numer: 125, denom: 3), 1_000_000_000, "Apple Silicon Mach ticks convert to exact ns")
+    expectEq(ProcessScanner.ticksToNanoseconds(1_000_000_000, numer: 1, denom: 1), 1_000_000_000, "1:1 Intel Mach ticks unchanged")
+
+    // 2. Detached shell wrapper (`launchd(1) -> zsh(7000) -> Python(7001)`) caught as orphan even at 55% CPU
+    let detachedShell = ProcessSnapshot(pid: 7000, ppid: 1, name: "zsh", memoryBytes: 1_024 * 1024, cpuPercent: 0.0)
+    let agentPython = ProcessSnapshot(
+        pid: 7001,
+        ppid: 7000,
+        name: "Python",
+        arguments: ["Python", "tools/build_ecard_sm.py"],
+        memoryBytes: 6 * 1024 * 1024,
+        ports: [],
+        cpuPercent: 55.0
+    )
+    let orphanReport = CPUDoctor.diagnose(processes: [detachedShell, agentPython], chipTemperature: 55.0)
+    expectEq(orphanReport.processes.count, 1, "agent python under detached zsh caught as orphan")
+    expectEq(orphanReport.processes.first?.isOrphan, true, "detached shell child marked isOrphan")
+    expectEq(orphanReport.processes.first?.category, .runawayOrphan, "detached shell child categorized as runawayOrphan")
+
+    // 3. Live interactive Terminal / IDE shell (`App(8000, ppid 1) -> zsh(8001, ppid 8000) -> Python(8002, ppid 8001)`)
+    // must NOT be falsely flagged as an orphan at 55% CPU (< highCpuThreshold 70%).
+    let ideApp = ProcessSnapshot(pid: 8000, ppid: 1, name: "Antigravity", memoryBytes: 100 * 1024 * 1024, cpuPercent: 1.0)
+    let liveShell = ProcessSnapshot(pid: 8001, ppid: 8000, name: "zsh", memoryBytes: 2 * 1024 * 1024, cpuPercent: 0.0)
+    let interactivePython = ProcessSnapshot(pid: 8002, ppid: 8001, name: "Python", memoryBytes: 10 * 1024 * 1024, ports: [], cpuPercent: 55.0)
+    let liveReport = CPUDoctor.diagnose(processes: [ideApp, liveShell, interactivePython], chipTemperature: 55.0)
+    expectEq(liveReport.isNominal, true, "interactive shell under live IDE app not flagged as orphan")
 }
 
 func testCPUDoctorDurationFormatting() {

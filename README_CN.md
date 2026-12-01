@@ -29,6 +29,21 @@
 > **🚀 Pharos v3.2.0 官方版本正式发布！**
 > 全新推出 **Spotlight 风格出口节点选择浮窗**，支持毫秒级模糊搜索、国家/地区标签分类（HK/JP/SG/US/TW/KR/EU）与高并发主动测速刷新；集成 **Cloudflare Worker 边缘自更新引擎**（双通道智能回退、SHA-256 完整性校验与 DMG 静默原子替换重启）；全页面接入 **PharosSlimScroller** 3.5pt 极窄浮动滚动条，大幅降低 UI/UX 视觉噪音，100% 遵循设计规范杜绝 Emoji。即刻下载 DMG 尝鲜体验！
 
+> [!IMPORTANT]
+> **⚠️ 首次安装“无法验证开发者”提示说明 / First-Launch Gatekeeper Notice（必看）**
+>
+> 由于本项目未购买付费 Apple Developer 开发者证书进行苹果公证，首次下载打开时 macOS Gatekeeper 会提示 **“无法验证‘Pharos.app’” / "Apple could not verify Pharos.app"**。请任选以下**一种方式**放行即可：  
+> Because Pharos is open-source without a paid Apple Developer notarization certificate, macOS may prompt that the app cannot be verified on first launch. Use either method below:
+>
+> 1. **系统设置 → 隐私与安全性 / System Settings → Privacy & Security**  
+>    先双击尝试打开一次 `Pharos.app`（弹窗点击 **完成 / Done**，不要点移到废纸篓）→ 打开 **系统设置 → 隐私与安全性**（**System Settings → Privacy & Security**）→ 确认允许来源为 **App Store 和被认可的开发者**（**App Store and identified developers**），在下方「安全性 / Security」区域找到 `Pharos.app` 被阻止的提示并点击 **仍要打开 / Open Anyway** 即可。
+> 2. **终端命令 / Terminal Command**  
+>    将 `Pharos.app` 拖入 `/Applications` 后，在终端执行以下命令移除隔离属性：  
+>    After dragging `Pharos.app` to `/Applications`, run:
+>    ```sh
+>    xattr -dr com.apple.quarantine /Applications/Pharos.app
+>    ```
+
 <p align="center">
   <img src="img/01-dashboard-ports.png" width="880" alt="Pharos 仪表盘与端口管理">
 </p>

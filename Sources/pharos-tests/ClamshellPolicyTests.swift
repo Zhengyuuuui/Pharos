@@ -135,8 +135,11 @@ func testClamshellProactiveFanAndProtocol() {
     expectEq(FanProtocol.decode("clamshell bogus"), nil, "unknown clamshell subcommand rejected")
 
     // Custom widened range bounds (65°C..110°C and 5%..60%) round-trip cleanly
-    let widened = ClamshellConfig(enabled: true, thermalAbortCelsius: 110, batteryFloorPercent: 55, proactiveFanControl: true)
-    expectEq(FanProtocol.decode(FanProtocol.encode(.setClamshell(widened))), .setClamshell(widened), "widened range round-trips")
+    expect(FanProtocol.version >= 6, "protocol version reflects widened 65..110°C clamshell bounds")
+    for (temp, batt) in [(65.0, 5), (100.0, 20), (110.0, 60)] {
+        let widened = ClamshellConfig(enabled: true, thermalAbortCelsius: temp, batteryFloorPercent: batt, proactiveFanControl: false)
+        expectEq(FanProtocol.decode(FanProtocol.encode(.setClamshell(widened))), .setClamshell(widened), "widened range \(Int(temp))C/\(batt)% round-trips")
+    }
 
     // Backward-compatible Reply decoding from v3 helper (without clamshell fields)
     let v3Json = #"{"version":3,"ok":true,"request":{"system":{}},"overheating":false,"unsupported":false}"#

@@ -48,21 +48,36 @@ if rotateLogIfNeeded(path: FanHelperInstall.logPath) {
 
 final class FanDaemon: @unchecked Sendable {
     private let smc: SMCClient
-    private let lock = NSLock()
-    private var request: FanRequest = .system
+    /// Protects in-memory command/status state ONLY (microseconds; never held across SMC or `pmset` calls).
+    private let stateLock = NSLock()
+    /// Serialises all hardware reads/writes (`SMC`, `BatteryScanner`, `pmset`) without blocking socket replies.
+    private let hwQueue = DispatchQueue(label: "local.pharos.fand.hw")
+
+    private var desiredRequest: FanRequest = .system
+    private var confirmedRequest: FanRequest = .system
+    private var applyPhase: FanApplyPhase = .idle
+    private var requestGeneration: UInt64 = 0
+    private var takeoverStartedAt: Date?
     private var lastHeartbeat: Date?
-    private var policy = FanPolicy.State()
-    private var holding = false
+    private var overheating = false
     private var unsupported = false
-    private var consecutiveLockFailures = 0
-    private let modeTemplate: String
-    private let hasUnlock: Bool
 
     // Clamshell Guard state
     private var clamshellConfig = ClamshellConfig(enabled: false)
-    private var clamshellState = ClamshellPolicy.State()
     private var sleepDisabledApplied = false
     private var clamshellAbort: ClamshellAbortReason?
+
+    // Coalescing flags protected by `stateLock`
+    private var hwStepQueued = false
+    private var scheduledRetryGeneration: UInt64?
+
+    // Hardware-queue-only state (touched solely on `hwQueue`)
+    private var policy = FanPolicy.State()
+    private var clamshellState = ClamshellPolicy.State()
+    private var holding = false
+    private var lastLockedFanCount: Int?
+    private let modeTemplate: String
+    private let hasUnlock: Bool
 
     init(smc: SMCClient) {
         self.smc = smc
@@ -70,23 +85,31 @@ final class FanDaemon: @unchecked Sendable {
         hasUnlock = smc.exists("Ftst")
     }
 
-    // MARK: Commands (socket threads)
+    // MARK: Commands (socket threads — non-blocking)
 
     func handle(_ command: FanProtocol.Command) -> FanProtocol.Reply {
-        lock.lock()
-        defer { lock.unlock() }
-        var shouldTick = false
+        stateLock.lock()
+        var scheduleNow = false
         switch command {
         case .status:
             break
         case .heartbeat:
             lastHeartbeat = Date()
         case .set(let r):
-            request = r
+            desiredRequest = r
+            requestGeneration &+= 1
             lastHeartbeat = Date()
             unsupported = false
-            consecutiveLockFailures = 0
-            shouldTick = true
+            scheduledRetryGeneration = nil
+            if r == .system {
+                takeoverStartedAt = nil
+                let needsRelease = (confirmedRequest != .system) || (applyPhase == .switching) || (applyPhase == .confirmed)
+                applyPhase = needsRelease ? .switching : .idle
+            } else {
+                takeoverStartedAt = Date()
+                applyPhase = .switching
+            }
+            scheduleNow = true
             log("request \(FanProtocol.encode(.set(r)))")
         case .setClamshell(let cfg):
             clamshellConfig = cfg
@@ -94,147 +117,328 @@ final class FanDaemon: @unchecked Sendable {
             lastHeartbeat = Date()
             if cfg.enabled {
                 clamshellAbort = nil
+                if cfg.proactiveFanControl, desiredRequest == .system, applyPhase != .confirmed {
+                    takeoverStartedAt = takeoverStartedAt ?? Date()
+                }
+            } else if desiredRequest == .system {
+                takeoverStartedAt = nil
             }
-            shouldTick = true
+            scheduleNow = true
             log("clamshell \(FanProtocol.encode(.setClamshell(cfg)))")
         case .clearClamshellAbort:
             clamshellAbort = nil
         }
+
         let reply = FanProtocol.Reply(
             ok: true,
-            request: request,
-            overheating: policy.overheating,
+            request: desiredRequest,
+            confirmedRequest: confirmedRequest,
+            applyPhase: applyPhase,
+            requestGeneration: requestGeneration,
+            overheating: overheating,
             unsupported: unsupported,
             clamshellEnabled: clamshellConfig.enabled,
             sleepDisabledApplied: sleepDisabledApplied,
             clamshellAbort: clamshellAbort
         )
-        if shouldTick {
-            DispatchQueue.global().async { self.tick() }
+        if scheduleNow && !hwStepQueued {
+            hwStepQueued = true
+            hwQueue.async { [weak self] in self?.runHardwareStep() }
         }
+        stateLock.unlock()
         return reply
     }
 
-    // MARK: Control loop
-
+    /// Periodic 1s timer entry point: coalesces onto `hwQueue` without blocking callers.
     func tick() {
-        lock.lock()
-        defer { lock.unlock() }
-        let snap = Thermals.read(using: smc)
+        scheduleHardwareStep()
+    }
+
+    private func scheduleHardwareStep() {
+        stateLock.lock()
+        let shouldEnqueue = !hwStepQueued
+        if shouldEnqueue {
+            hwStepQueued = true
+        }
+        stateLock.unlock()
+        if shouldEnqueue {
+            hwQueue.async { [weak self] in self?.runHardwareStep() }
+        }
+    }
+
+    private func scheduleSwitchingRetry(generation: UInt64, delay: TimeInterval = 0.25) {
+        stateLock.lock()
+        let alreadyPending = (scheduledRetryGeneration == generation)
+        if !alreadyPending {
+            scheduledRetryGeneration = generation
+        }
+        stateLock.unlock()
+        guard !alreadyPending else { return }
+
+        hwQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let stillValid = (self.requestGeneration == generation && self.applyPhase == .switching)
+            if self.scheduledRetryGeneration == generation {
+                self.scheduledRetryGeneration = nil
+            }
+            let shouldRun = stillValid && !self.hwStepQueued
+            if shouldRun {
+                self.hwStepQueued = true
+            }
+            self.stateLock.unlock()
+            if shouldRun {
+                self.runHardwareStep()
+            }
+        }
+    }
+
+    // MARK: Serial hardware loop (`hwQueue` only)
+
+    private struct StateSnapshot {
+        let desiredRequest: FanRequest
+        let requestGeneration: UInt64
+        let takeoverStartedAt: Date?
+        let lastHeartbeat: Date?
+        let clamshellConfig: ClamshellConfig
+        let sleepDisabledApplied: Bool
+    }
+
+    private func snapshotState() -> StateSnapshot {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        hwStepQueued = false
+        return StateSnapshot(
+            desiredRequest: desiredRequest,
+            requestGeneration: requestGeneration,
+            takeoverStartedAt: takeoverStartedAt,
+            lastHeartbeat: lastHeartbeat,
+            clamshellConfig: clamshellConfig,
+            sleepDisabledApplied: sleepDisabledApplied
+        )
+    }
+
+    private func isCurrentGeneration(_ generation: UInt64) -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return requestGeneration == generation
+    }
+
+    private func runHardwareStep() {
+        let snapState = snapshotState()
+        let thermals = Thermals.read(using: smc)
         let now = Date()
 
         // 1. Evaluate Clamshell Guard (works even on fanless Macs)
         var battPercent: Int? = nil
         var onAC = true
-        if clamshellConfig.enabled, let batt = BatteryScanner.read() {
+        if snapState.clamshellConfig.enabled, let batt = BatteryScanner.read() {
             battPercent = batt.currentPercent
             onAC = (batt.powerSource == .acPower)
         }
         let clamshellAction = ClamshellPolicy.decide(
-            config: clamshellConfig,
-            chipCelsius: snap?.peakChipTemperature,
+            config: snapState.clamshellConfig,
+            chipCelsius: thermals?.peakChipTemperature,
             batteryPercent: battPercent,
             isOnACPower: onAC,
-            lastHeartbeat: lastHeartbeat,
+            lastHeartbeat: snapState.lastHeartbeat,
             now: now,
             state: &clamshellState
         )
         switch clamshellAction {
         case .inactive:
-            if sleepDisabledApplied {
-                applySleepDisabledLocked(false)
+            if snapState.sleepDisabledApplied {
+                let applied = applySleepDisabledLocked(false, current: snapState.sleepDisabledApplied)
+                stateLock.lock()
+                sleepDisabledApplied = applied
+                stateLock.unlock()
             }
         case .active:
-            if !sleepDisabledApplied {
-                applySleepDisabledLocked(true)
+            if !snapState.sleepDisabledApplied {
+                let applied = applySleepDisabledLocked(true, current: snapState.sleepDisabledApplied)
+                stateLock.lock()
+                sleepDisabledApplied = applied
+                stateLock.unlock()
             }
         case .heartbeatRestore:
+            let applied = applySleepDisabledLocked(false, current: snapState.sleepDisabledApplied)
+            stateLock.lock()
             clamshellConfig.enabled = false
             clamshellAbort = .heartbeatTimeout
-            applySleepDisabledLocked(false)
+            sleepDisabledApplied = applied
+            stateLock.unlock()
             log("no heartbeat from Pharos — clamshell sleep restored")
         case .abort(let reason):
-            clamshellConfig.enabled = false
-            clamshellAbort = reason
             log("EMERGENCY CLAMSHELL ABORT: \(reason) — restoring sleep & forcing sleepnow")
-            let fanCount = snap?.fans.count ?? Int(smc.readUInt8("FNum") ?? 0)
+            let fanCount = thermals?.fans.count ?? Int(smc.readUInt8("FNum") ?? 0)
             if fanCount > 0 {
                 releaseLocked(fans: fanCount)
             }
-            request = .system
-            applySleepDisabledLocked(false, force: true)
+            let applied = applySleepDisabledLocked(false, current: snapState.sleepDisabledApplied, force: true)
+            stateLock.lock()
+            clamshellConfig.enabled = false
+            clamshellAbort = reason
+            desiredRequest = .system
+            confirmedRequest = .system
+            applyPhase = .idle
+            takeoverStartedAt = nil
+            requestGeneration &+= 1
+            sleepDisabledApplied = applied
+            stateLock.unlock()
             triggerSleepNow()
             return
         }
 
+        // If user sent a new fan command while pmset/thermals ran, yield immediately to the new generation.
+        guard isCurrentGeneration(snapState.requestGeneration) else {
+            scheduleHardwareStep()
+            return
+        }
+
         // 2. Evaluate Fan Policy
-        guard let snap, !snap.fans.isEmpty else { return }
-        let proactive = clamshellConfig.enabled && clamshellConfig.proactiveFanControl
+        guard let thermals, !thermals.fans.isEmpty else { return }
+        let proactive = snapState.clamshellConfig.enabled && snapState.clamshellConfig.proactiveFanControl
         let action = FanPolicy.decide(
-            request: request,
-            fans: snap.fans,
-            chipCelsius: snap.peakChipTemperature,
-            lastHeartbeat: lastHeartbeat,
+            request: snapState.desiredRequest,
+            fans: thermals.fans,
+            chipCelsius: thermals.peakChipTemperature,
+            lastHeartbeat: snapState.lastHeartbeat,
             now: now,
             state: &policy,
             clamshellProactive: proactive
         )
+
         switch action {
         case .release:
-            consecutiveLockFailures = 0
-            if holding || snap.unlockEngaged || snap.fans.contains(where: { $0.mode == .manual }) {
-                releaseLocked(fans: snap.fans.count)
+            let hadHold = holding || thermals.unlockEngaged || thermals.fans.contains(where: { $0.mode == .manual })
+            if hadHold {
+                releaseLocked(fans: thermals.fans.count)
             }
-            if request != .system, lastHeartbeat.map({ now.timeIntervalSince($0) > FanPolicy.heartbeatTimeout }) ?? true {
-                if holding { log("no heartbeat from Pharos — fans back to macOS") }
-                request = .system
+            let verify = hadHold ? Thermals.read(using: smc) : thermals
+            let released = FanPolicy.isSystemControlConfirmed(
+                fans: verify?.fans ?? [],
+                unlockEngaged: verify?.unlockEngaged ?? false
+            )
+            if released {
+                holding = false
+                lastLockedFanCount = nil
             }
-        case .hold(let targets):
-            let needsLock = !holding || snap.fans.contains(where: { $0.mode != .manual })
-            if needsLock {
-                if takeManualLocked(fans: snap.fans.count) {
-                    holding = true
-                    consecutiveLockFailures = 0
+
+            let timedOut = snapState.desiredRequest != .system &&
+                (snapState.lastHeartbeat.map { now.timeIntervalSince($0) > FanPolicy.heartbeatTimeout } ?? true)
+
+            stateLock.lock()
+            guard requestGeneration == snapState.requestGeneration else {
+                stateLock.unlock()
+                scheduleHardwareStep()
+                return
+            }
+            overheating = false
+            if timedOut {
+                if hadHold { log("no heartbeat from Pharos — fans back to macOS") }
+                desiredRequest = .system
+                confirmedRequest = .system
+                applyPhase = .idle
+                takeoverStartedAt = nil
+                policy = FanPolicy.State()
+            } else if snapState.desiredRequest == .system {
+                if released {
+                    confirmedRequest = .system
+                    applyPhase = .idle
                 } else {
-                    consecutiveLockFailures += 1
-                    // Only abandon if manual mode repeatedly fails for 5 consecutive ticks
-                    if consecutiveLockFailures >= 5 {
-                        unsupported = true
-                        request = .system
-                        releaseLocked(fans: snap.fans.count)
-                        log("manual mode repeatedly rejected by firmware (\(consecutiveLockFailures)s) — left fans with macOS")
-                        return
-                    }
+                    applyPhase = .switching
                 }
-            } else {
-                consecutiveLockFailures = 0
+            }
+            let retryRelease = (applyPhase == .switching && snapState.desiredRequest == .system)
+            stateLock.unlock()
+
+            if retryRelease {
+                scheduleSwitchingRetry(generation: snapState.requestGeneration)
             }
 
-            // In manual mode: keep Ftst=1 reinforced so thermalmonitord does not take over
-            if hasUnlock { smc.write("Ftst", [1]) }
-
-            // Write target RPMs and re-assert mode if any drifted
-            for (i, rpm) in targets.enumerated() {
-                if i < snap.fans.count && snap.fans[i].mode != .manual {
-                    smc.write(String(format: modeTemplate, i), [1])
+        case .hold(let targets):
+            // Single non-blocking SMC attempt per tick (no multi-second lock hold!).
+            if hasUnlock { _ = smc.write("Ftst", [1]) }
+            for (i, rpm) in targets.enumerated() where i < thermals.fans.count {
+                if thermals.fans[i].mode != .manual {
+                    _ = smc.write(String(format: modeTemplate, i), [1])
                 }
-                if i < snap.fans.count && snap.fans[i].targetRPM != rpm {
-                    smc.write("F\(i)Tg", SMCCodec.bytes(Float(rpm)))
+                if thermals.fans[i].targetRPM != rpm {
+                    _ = smc.write("F\(i)Tg", SMCCodec.bytes(Float(rpm)))
+                }
+            }
+
+            // Re-read actual SMC mode and target RPM (never wait for physical rotor RPM ramp-up).
+            let verify = Thermals.read(using: smc)
+            let confirmed = verify.map { FanPolicy.isHardwareConfirmed(fans: $0.fans, targets: targets) } ?? false
+
+            // Always verify generation before committing hardware state or scheduling retry:
+            // if user clicked back to `.system` mid-attempt, never overwrite `.system` or continue retrying!
+            stateLock.lock()
+            guard requestGeneration == snapState.requestGeneration else {
+                stateLock.unlock()
+                scheduleHardwareStep()
+                return
+            }
+            overheating = policy.overheating
+
+            if confirmed {
+                let fanCount = verify?.fans.count ?? thermals.fans.count
+                if !holding || lastLockedFanCount != fanCount {
+                    log("manual mode locked for \(fanCount) fan(s)")
+                    lastLockedFanCount = fanCount
+                }
+                holding = true
+                confirmedRequest = snapState.desiredRequest
+                applyPhase = .confirmed
+                takeoverStartedAt = nil
+                unsupported = false
+                stateLock.unlock()
+            } else {
+                let start = snapState.takeoverStartedAt ?? now
+                if takeoverStartedAt == nil { takeoverStartedAt = start }
+                let elapsed = now.timeIntervalSince(start)
+                if !holding && elapsed >= FanPolicy.takeoverTimeout {
+                    stateLock.unlock()
+                    releaseLocked(fans: thermals.fans.count)
+                    let postRelease = Thermals.read(using: smc)
+                    let releasedCleanly = FanPolicy.isSystemControlConfirmed(
+                        fans: postRelease?.fans ?? [],
+                        unlockEngaged: postRelease?.unlockEngaged ?? false
+                    )
+                    log("manual mode rejected by firmware after \(Int(elapsed.rounded()))s (released=\(releasedCleanly)) — left fans with macOS")
+                    stateLock.lock()
+                    if requestGeneration == snapState.requestGeneration {
+                        desiredRequest = .system
+                        confirmedRequest = .system
+                        applyPhase = .rejectedReleased
+                        unsupported = true
+                        takeoverStartedAt = nil
+                        policy = FanPolicy.State()
+                    }
+                    stateLock.unlock()
+                } else {
+                    if applyPhase != .confirmed {
+                        applyPhase = .switching
+                    }
+                    stateLock.unlock()
+                    scheduleSwitchingRetry(generation: snapState.requestGeneration)
                 }
             }
         }
     }
 
-    // MARK: pmset sleep control (root only)
+    // MARK: pmset sleep control (`hwQueue`, root only)
 
-    private func applySleepDisabledLocked(_ disable: Bool, force: Bool = false) {
-        guard force || sleepDisabledApplied != disable else { return }
+    private func applySleepDisabledLocked(_ disable: Bool, current: Bool, force: Bool = false) -> Bool {
+        guard force || current != disable else { return current }
         let ok = runPmset(["-a", "disablesleep", disable ? "1" : "0"])
         if ok {
-            sleepDisabledApplied = disable
             log("pmset disablesleep=\(disable ? 1 : 0)")
+            return disable
         } else {
             log("pmset disablesleep=\(disable ? 1 : 0) failed")
+            return current
         }
     }
 
@@ -259,43 +463,31 @@ final class FanDaemon: @unchecked Sendable {
         }
     }
 
-    /// Ftst=1 makes thermalmonitord yield (M1–M4); then each fan's mode can go to manual.
-    /// thermalmonitord typically needs 100ms–500ms to yield the SMC lock after Ftst=1.
-    private func takeManualLocked(fans: Int) -> Bool {
-        if hasUnlock { smc.write("Ftst", [1]) }
-        let deadline = Date().addingTimeInterval(5.0)
-        var pending = Set(0..<fans)
-        while !pending.isEmpty, Date() < deadline {
-            for i in pending where smc.write(String(format: modeTemplate, i), [1]) {
-                pending.remove(i)
-            }
-            if !pending.isEmpty {
-                usleep(100_000) // 100ms: wait for macOS thermalmonitord to yield SMC control
-            }
-        }
-        if pending.isEmpty {
-            log("manual mode locked for \(fans) fan(s)")
-            return true
-        }
-        log("takeManualLocked timed out; pending fans: \(pending)")
-        return false
-    }
-
     private func releaseLocked(fans: Int) {
-        for i in 0..<fans { smc.write(String(format: modeTemplate, i), [0]) }
-        if hasUnlock { smc.write("Ftst", [0]) }
+        for i in 0..<fans { _ = smc.write(String(format: modeTemplate, i), [0]) }
+        if hasUnlock { _ = smc.write("Ftst", [0]) }
         holding = false
+        lastLockedFanCount = nil
     }
 
     func releaseAll() {
-        lock.lock()
-        defer { lock.unlock() }
-        let count = Int(smc.readUInt8("FNum") ?? 0)
-        releaseLocked(fans: count)
-        request = .system
-        clamshellConfig.enabled = false
-        clamshellState = ClamshellPolicy.State()
-        applySleepDisabledLocked(false, force: true)
+        hwQueue.sync {
+            let count = Int(smc.readUInt8("FNum") ?? 0)
+            if count > 0 { releaseLocked(fans: count) }
+            policy = FanPolicy.State()
+            clamshellState = ClamshellPolicy.State()
+            let applied = applySleepDisabledLocked(false, current: true, force: true)
+            stateLock.lock()
+            desiredRequest = .system
+            confirmedRequest = .system
+            applyPhase = .idle
+            takeoverStartedAt = nil
+            requestGeneration &+= 1
+            scheduledRetryGeneration = nil
+            clamshellConfig.enabled = false
+            sleepDisabledApplied = applied
+            stateLock.unlock()
+        }
     }
 }
 

@@ -63,4 +63,45 @@ func testFanProtocol() {
     expectEq(FanProtocol.decode("fixed 4000 now"), nil, "extra words rejected")
     expectEq(FanProtocol.decode("write F0Md 1"), nil, "arbitrary SMC writes impossible")
     expectEq(FanProtocol.decode(""), nil, "empty rejected")
+
+    // Hardware readback confirmation (actualRPM can still be ramping naturally)
+    let systemFans = [
+        FanReading(index: 0, actualRPM: 2317, targetRPM: 2317, minRPM: 2317, maxRPM: 6800, mode: .system),
+        FanReading(index: 1, actualRPM: 2317, targetRPM: 2317, minRPM: 2317, maxRPM: 6800, mode: .system),
+    ]
+    expect(!FanPolicy.isHardwareConfirmed(fans: systemFans, targets: [4600, 4600]),
+           "system mode is not confirmed even while retrying")
+
+    let rampingManualFans = [
+        FanReading(index: 0, actualRPM: 2450, targetRPM: 4600, minRPM: 2317, maxRPM: 6800, mode: .manual),
+        FanReading(index: 1, actualRPM: 2480, targetRPM: 4600, minRPM: 2317, maxRPM: 6800, mode: .manual),
+    ]
+    expect(FanPolicy.isHardwareConfirmed(fans: rampingManualFans, targets: [4600, 4600]),
+           "manual mode + target 4600 confirms immediately even while actualRPM ramps naturally")
+    expect(!FanPolicy.isHardwareConfirmed(fans: rampingManualFans, targets: [5000, 5000]),
+           "target mismatch stays unconfirmed")
+
+    expect(!FanPolicy.isSystemControlConfirmed(fans: rampingManualFans, unlockEngaged: false),
+           "manual fan not yet released")
+    expect(!FanPolicy.isSystemControlConfirmed(fans: systemFans, unlockEngaged: true),
+           "Ftst unlock still engaged not yet confirmed released")
+    expect(FanPolicy.isSystemControlConfirmed(fans: systemFans, unlockEngaged: false),
+           "all system + unlock cleared confirms release")
+
+    // v7 reply round-trip with separated desired/confirmed/applyPhase/generation
+    let switchingReply = FanProtocol.Reply(
+        ok: true,
+        request: .fixed(rpm: 4600),
+        confirmedRequest: .system,
+        applyPhase: .switching,
+        requestGeneration: 4,
+        overheating: false,
+        unsupported: false
+    )
+    if let data = try? JSONEncoder().encode(switchingReply),
+       let decoded = try? JSONDecoder().decode(FanProtocol.Reply.self, from: data) {
+        expectEq(decoded, switchingReply, "v7 Reply preserves switching phase, confirmedRequest, and generation")
+    } else {
+        expect(false, "v7 Reply encode/decode failed")
+    }
 }

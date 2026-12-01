@@ -44,6 +44,7 @@ final class ProjectStore: ObservableObject {
     var isScanning: Bool { activity.isScanning }
     var hasViewers: Bool { viewers > 0 }
     private var lastProcesses: [ProcessSnapshot] = []
+    private var lastProcessScanDate: Date = .distantPast
     /// Projects that survived SIGTERM; UI offers a force kill for these.
     @Published private(set) var stubborn: Set<String> = []
     /// Projects with a signal in flight; rows show "Stopping…" until the processes are gone.
@@ -172,9 +173,10 @@ final class ProjectStore: ObservableObject {
         let include = showSystem
         let shouldQueryDisabled = Date().timeIntervalSince(lastDisabledServicesQuery) >= disabledServicesCacheTTL
         let currentCachedDisabled = cachedDisabledServices
-        let (projects, chrome, ports, apps, system, diagnosis, all, newDisabledServices) = await Task.detached(priority: .utility) {
+        let (projects, chrome, ports, apps, system, diagnosis, all, newDisabledServices, scanDate) = await Task.detached(priority: .utility) {
             autoreleasepool {
                 let all = ProcessScanner.scan()
+                let scanDate = Date()
                 let chrome = ChromeInstances.find(in: all)
                 // Chrome instances get their own page; keep debug-port browsers out
                 // of the project list even when "show background apps" is on.
@@ -196,7 +198,8 @@ final class ProjectStore: ObservableObject {
                         SystemMemory.read(),
                         diagnosis,
                         all,
-                        shouldQueryDisabled ? disabledServices : nil)
+                        shouldQueryDisabled ? disabledServices : nil,
+                        scanDate)
             }
         }.value
         if let newDisabled = newDisabledServices {
@@ -205,6 +208,7 @@ final class ProjectStore: ObservableObject {
         }
         // Only retain the full process snapshot list while UI windows/popovers are open.
         lastProcesses = viewers > 0 ? all : []
+        lastProcessScanDate = scanDate
         let thermalDiag = ThermalDoctor.diagnose(
             thermals: state.thermals,
             thermalState: state.thermalState,
@@ -213,7 +217,8 @@ final class ProjectStore: ObservableObject {
         )
         let cpuDiag = CPUDoctor.diagnose(
             processes: all,
-            chipTemperature: state.thermals?.peakChipTemperature
+            chipTemperature: state.thermals?.peakChipTemperature,
+            now: scanDate
         )
         let now = Date()
         internalHistory.append(MemorySample(
@@ -326,16 +331,21 @@ final class ProjectStore: ObservableObject {
             var next = state
             next.thermals = snap
             next.thermalState = level
-            next.thermalDiagnosis = ThermalDoctor.diagnose(
-                thermals: snap,
-                thermalState: level,
-                processes: lastProcesses,
-                battery: BatteryStore.shared.reading
-            )
-            next.cpuDiagnosis = CPUDoctor.diagnose(
-                processes: lastProcesses,
-                chipTemperature: snap.peakChipTemperature
-            )
+            if !lastProcesses.isEmpty {
+                next.thermalDiagnosis = ThermalDoctor.diagnose(
+                    thermals: snap,
+                    thermalState: level,
+                    processes: lastProcesses,
+                    battery: BatteryStore.shared.reading
+                )
+                // Pass `lastProcessScanDate` so thermal-only refreshes re-evaluate chip
+                // temperature thresholds without decaying or pruning `CPURateTracker`.
+                next.cpuDiagnosis = CPUDoctor.diagnose(
+                    processes: lastProcesses,
+                    chipTemperature: snap.peakChipTemperature,
+                    now: lastProcessScanDate
+                )
+            }
             state = next
         }
     }

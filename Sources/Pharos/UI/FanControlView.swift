@@ -19,7 +19,7 @@ struct FanControlCard: View {
                     Label(l10n.fanControlTitle, systemImage: "slider.horizontal.3")
                         .font(PharosFont.rowLabel)
                     Spacer()
-                    if fan.busy { ProgressView().controlSize(.small) }
+                    if fan.busy || fan.applyPhase == .switching { ProgressView().controlSize(.small) }
                     if fan.helper != .notInstalled { uninstallButton }
                 }
 
@@ -46,10 +46,24 @@ struct FanControlCard: View {
                         .buttonStyle(.pharosPrimary)
                         .controlSize(.small)
                         .disabled(fan.busy)
+                case .connecting:
+                    HStack(spacing: PharosSpacing.s) {
+                        ProgressView().controlSize(.small)
+                        Text(l10n.fanConnecting)
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.textSecondary)
+                    }
                 case .notResponding:
-                    Label(l10n.fanNotResponding, systemImage: "exclamationmark.triangle")
-                        .font(PharosFont.caption)
-                        .foregroundStyle(PharosColor.warning)
+                    HStack(spacing: PharosSpacing.s) {
+                        Label(l10n.fanConnectionLost, systemImage: "exclamationmark.triangle")
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.warning)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: PharosSpacing.s)
+                        Button(l10n.fanRetryConnection) { fan.retryConnection() }
+                            .buttonStyle(.pharos)
+                            .controlSize(.small)
+                    }
                 case .ready:
                     Picker("", selection: Binding(get: { mode }, set: { set($0) })) {
                         Text(l10n.fanModeSystem).tag(Mode.system)
@@ -59,7 +73,24 @@ struct FanControlCard: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .disabled(fan.busy)
+
+                    if fan.applyPhase == .switching {
+                        HStack(spacing: PharosSpacing.xs + 2) {
+                            ProgressView().controlSize(.mini)
+                            Text(fan.desiredRequest == .system ? l10n.fanRestoringSystemStatus : l10n.fanTakingOverStatus)
+                                .font(PharosFont.caption)
+                                .foregroundStyle(PharosColor.accent)
+                        }
+                    } else if fan.applyPhase == .confirmed, fan.confirmedRequest != .system {
+                        HStack(spacing: PharosSpacing.xs + 2) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(PharosColor.success)
+                            Text(l10n.fanConfirmedStatus(modeLabel(fan.confirmedRequest)))
+                                .font(PharosFont.caption)
+                                .foregroundStyle(PharosColor.textSecondary)
+                        }
+                    }
 
                     if mode == .curve {
                         HStack(alignment: .top, spacing: PharosSpacing.s) {
@@ -103,7 +134,7 @@ struct FanControlCard: View {
                                 Button(l10n.fanApply) { fan.apply(.fixed(rpm: fan.fixedRPM)) }
                                     .buttonStyle(.pharosPrimary)
                                     .controlSize(.small)
-                                    .disabled(fan.busy || fan.request == .fixed(rpm: fan.fixedRPM))
+                                    .disabled(fan.busy || fan.desiredRequest == .fixed(rpm: fan.fixedRPM))
                             }
                             Text(l10n.fanFixedIntro)
                                 .font(PharosFont.caption)
@@ -111,11 +142,14 @@ struct FanControlCard: View {
                         }
                         .onAppear { fan.fixedRPM = min(max(fan.fixedRPM, minRPM), maxRPM) }
                     }
-                    if fan.request == .curve && fan.overheating {
+                    if fan.desiredRequest == .curve && fan.overheating {
                         Label(l10n.fanOverheat, systemImage: "flame.fill").font(PharosFont.caption).foregroundStyle(PharosColor.error)
                     }
-                    if fan.unsupported {
-                        Label(l10n.fanUnsupported, systemImage: "nosign").font(PharosFont.caption).foregroundStyle(PharosColor.warning)
+                    if fan.unsupported || fan.applyPhase == .rejectedReleased {
+                        Label(l10n.fanTakeoverRejected, systemImage: "nosign")
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.warning)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
 
@@ -133,11 +167,20 @@ struct FanControlCard: View {
     }
 
     private var mode: Mode {
-        switch fan.request {
+        switch fan.desiredRequest {
         case .system: return .system
         case .curve: return .curve
         case .fixed: return .fixed
         case .max: return .max
+        }
+    }
+
+    private func modeLabel(_ req: FanRequest) -> String {
+        switch req {
+        case .system: return l10n.fanModeSystem
+        case .curve: return l10n.fanModeCurve
+        case .max: return l10n.fanModeMax
+        case .fixed(let rpm): return "\(rpm) rpm"
         }
     }
 
@@ -170,16 +213,16 @@ struct FanControlStatusLine: View {
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
-        let isCurveOverheat = (fan.request == .curve && fan.overheating)
-        if fan.helper == .ready, fan.request != .system {
+        let isCurveOverheat = (fan.desiredRequest == .curve && fan.overheating)
+        if fan.helper == .ready, fan.desiredRequest != .system || fan.confirmedRequest != .system {
             HStack(spacing: 6) {
                 Image(systemName: isCurveOverheat ? "flame.fill" : "fanblades.fill")
-                    .foregroundStyle(isCurveOverheat ? .red : .orange)
+                    .foregroundStyle(isCurveOverheat ? .red : (fan.applyPhase == .switching ? PharosColor.accent : .orange))
                 Text(isCurveOverheat ? l10n.fanOverheat : label)
                     .font(.system(size: 10))
                     .lineLimit(2)
                 Spacer()
-                if !isCurveOverheat {
+                if !isCurveOverheat && fan.desiredRequest != .system {
                     Button(l10n.fanModeSystem) { fan.apply(.system) }
                         .buttonStyle(.borderless)
                         .font(.system(size: 10))
@@ -189,7 +232,10 @@ struct FanControlStatusLine: View {
     }
 
     private var label: String {
-        switch fan.request {
+        if fan.applyPhase == .switching {
+            return fan.desiredRequest == .system ? l10n.fanRestoringSystemStatus : l10n.fanTakingOverStatus
+        }
+        switch fan.confirmedRequest != .system ? fan.confirmedRequest : fan.desiredRequest {
         case .system: return ""
         case .curve: return "\(l10n.fanHeld) · \(l10n.fanModeCurve)"
         case .max: return "\(l10n.fanHeld) · \(l10n.fanModeMax)"
@@ -234,6 +280,8 @@ struct PopoverClamshellControlRow: View {
                     .controlSize(.mini)
                     .labelsHidden()
                     .disabled(fan.busy)
+                } else if fan.helper == .connecting {
+                    ProgressView().controlSize(.mini)
                 } else {
                     Button {
                         AppDelegate.shared?.showMainWindow(selecting: .thermals)
@@ -327,6 +375,8 @@ struct ClamshellGuardCard: View {
                         .toggleStyle(.switch)
                         .labelsHidden()
                         .disabled(fan.busy)
+                    } else if fan.helper == .connecting {
+                        ProgressView().controlSize(.small)
                     } else if fan.helper == .notInstalled {
                         Button(l10n.fanInstall) { fan.install() }
                             .buttonStyle(.pharosPrimary)

@@ -11,15 +11,24 @@ final class FanStore: ObservableObject {
 
     enum HelperState: Equatable {
         case notInstalled
-        /// Installed but not answering (just installed, crashed, or launchd hasn't started it).
-        case notResponding
+        /// Installed on disk; waiting for initial connection after app launch.
+        case connecting
         case ready
+        /// Repeatedly unreachable across consecutive checks.
+        case notResponding
     }
 
-    @Published private(set) var helper: HelperState = .notInstalled
+    @Published private(set) var helper: HelperState = FileManager.default.fileExists(atPath: FanHelperInstall.plistPath)
+        ? .connecting
+        : .notInstalled
     @Published private(set) var helperNeedsUpdate: Bool = false
     @Published private(set) var helperVersion: Int? = nil
-    @Published private(set) var request: FanRequest = .system
+    /// Mode selected by the user (updates immediately, even while firmware is taking over).
+    @Published private(set) var desiredRequest: FanRequest = .system
+    /// Mode confirmed by `pharos-fand` after reading back hardware control mode & target RPM.
+    @Published private(set) var confirmedRequest: FanRequest = .system
+    @Published private(set) var applyPhase: FanApplyPhase = .idle
+    var request: FanRequest { desiredRequest }
     @Published private(set) var overheating = false
     @Published private(set) var unsupported = false
     @Published private(set) var busy = false
@@ -147,6 +156,11 @@ final class FanStore: ObservableObject {
     private var heartbeat: Timer?
     private var hasViewers: Bool = false
     private var wakeObserver: NSObjectProtocol?
+    private var observedProtocolRejection: Bool = false
+    private var commandGeneration: UInt64 = 0
+    private var consecutiveCommFailures: Int = 0
+    private let commFailureThreshold: Int = 2
+    private var shortRecheckTask: Task<Void, Never>?
 
     func updateVisibility(hasViewers: Bool) {
         guard self.hasViewers != hasViewers else { return }
@@ -164,11 +178,14 @@ final class FanStore: ObservableObject {
         heartbeat?.invalidate()
 
         let interval: TimeInterval
-        if request != .system || clamshellEnabled {
-            // Actively controlling fans or clamshell sleep: maintain 3s heartbeat to stay ahead of 15s timeout
+        if applyPhase == .switching || helper == .connecting {
+            // Poll swiftly during firmware handoff or initial startup so UI reflects confirmation promptly.
+            interval = 0.5
+        } else if desiredRequest != .system || confirmedRequest != .system || clamshellEnabled {
+            // Actively controlling fans or clamshell sleep: maintain 3s heartbeat to stay ahead of 15s timeout.
             interval = 3.0
         } else {
-            // System mode: downclock to 30s when no windows are open, 5s when visible
+            // System mode: downclock to 30s when no windows are open, 5s when visible.
             interval = hasViewers ? 5.0 : 30.0
         }
 
@@ -218,6 +235,7 @@ final class FanStore: ObservableObject {
 
     deinit {
         heartbeat?.invalidate()
+        shortRecheckTask?.cancel()
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
@@ -271,20 +289,21 @@ final class FanStore: ObservableObject {
             proactiveFanControl: clamshellProactiveFan
         )
         if enabled { lastClamshellAbort = nil }
-        Task {
+        Task { [weak self] in
             let reply = await Task.detached { FanStore.send(.setClamshell(cfg)) }.value
-            busy = false
-            handle(reply, failure: L10n.shared.fanCommandFailed)
-            scheduleTimer()
+            guard let self else { return }
+            self.busy = false
+            self.handle(reply, failure: L10n.shared.fanConnectionLost)
+            self.scheduleTimer()
         }
     }
 
     private func syncClamshellConfig() {
         guard helper == .ready, !helperNeedsUpdate else { return }
         let cfg = currentClamshellConfig
-        Task {
+        Task { [weak self] in
             let reply = await Task.detached { FanStore.send(.setClamshell(cfg)) }.value
-            handle(reply, failure: nil)
+            self?.handle(reply, failure: L10n.shared.fanConnectionLost)
         }
     }
 
@@ -297,48 +316,135 @@ final class FanStore: ObservableObject {
     }
 
     func apply(_ r: FanRequest) {
-        guard helper == .ready else { return }
-        busy = true
+        guard isInstalled, helper != .notInstalled, helper != .notResponding else { return }
+        commandGeneration &+= 1
+        let gen = commandGeneration
+        desiredRequest = r
+        unsupported = false
+        if errorMessage == L10n.shared.fanTakeoverRejected || errorMessage == L10n.shared.fanConnectionLost {
+            errorMessage = nil
+        }
+        if r == .system && confirmedRequest == .system && applyPhase != .switching {
+            applyPhase = .idle
+        } else {
+            applyPhase = .switching
+        }
         scheduleTimer()
-        Task {
+        Task { [weak self] in
             let reply = await Task.detached { FanStore.send(.set(r)) }.value
-            busy = false
-            handle(reply, failure: L10n.shared.fanCommandFailed)
-            scheduleTimer()
+            guard let self, self.commandGeneration == gen else { return }
+            self.handle(reply, failure: L10n.shared.fanConnectionLost)
+            self.scheduleTimer()
         }
     }
 
     private func beat() {
-        // Only ping while something is held; idle Pharos shouldn't touch the helper.
-        let cmd: FanProtocol.Command = (request != .system || clamshellEnabled) ? .heartbeat : .status
-        guard isInstalled else { if helper != .notInstalled { helper = .notInstalled }; return }
-        Task {
+        guard isInstalled else {
+            consecutiveCommFailures = 0
+            shortRecheckTask?.cancel()
+            shortRecheckTask = nil
+            if helper != .notInstalled { helper = .notInstalled }
+            return
+        }
+        // Only ping while holding or switching; idle Pharos uses status.
+        let activeHold = desiredRequest != .system || confirmedRequest != .system || applyPhase == .switching || clamshellEnabled
+        let cmd: FanProtocol.Command = activeHold ? .heartbeat : .status
+        let gen = commandGeneration
+        Task { [weak self] in
             let reply = await Task.detached { FanStore.send(cmd) }.value
-            handle(reply, failure: nil)
+            guard let self, self.commandGeneration == gen else { return }
+            self.handle(reply, failure: nil)
         }
     }
 
     func refreshState() {
-        guard isInstalled else { helper = .notInstalled; return }
+        guard isInstalled else {
+            consecutiveCommFailures = 0
+            shortRecheckTask?.cancel()
+            shortRecheckTask = nil
+            helper = .notInstalled
+            return
+        }
+        if helper == .notInstalled { helper = .connecting }
         beat()
+    }
+
+    func retryConnection() {
+        guard isInstalled else {
+            helper = .notInstalled
+            return
+        }
+        consecutiveCommFailures = 0
+        shortRecheckTask?.cancel()
+        shortRecheckTask = nil
+        helper = .connecting
+        if errorMessage == L10n.shared.fanConnectionLost || errorMessage == L10n.shared.fanCommandFailed {
+            errorMessage = nil
+        }
+        scheduleTimer()
+        beat()
+    }
+
+    private func scheduleShortRecheck() {
+        guard shortRecheckTask == nil, isInstalled else { return }
+        shortRecheckTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled else { return }
+            self.shortRecheckTask = nil
+            self.beat()
+        }
     }
 
     private func handle(_ reply: FanProtocol.Reply?, failure: String?) {
         guard let reply else {
-            let nextHelper: HelperState = isInstalled ? .notResponding : .notInstalled
-            if helper != nextHelper { helper = nextHelper }
+            guard isInstalled else {
+                consecutiveCommFailures = 0
+                shortRecheckTask?.cancel()
+                shortRecheckTask = nil
+                if helper != .notInstalled { helper = .notInstalled }
+                if helperVersion != nil { helperVersion = nil }
+                desiredRequest = .system
+                confirmedRequest = .system
+                applyPhase = .idle
+                return
+            }
+
+            consecutiveCommFailures += 1
+            if consecutiveCommFailures < commFailureThreshold {
+                // Absorb a single transient timeout quietly: keep prior UI state and immediately run a short recheck.
+                scheduleShortRecheck()
+                return
+            }
+
+            if helper != .notResponding { helper = .notResponding }
             if helperVersion != nil { helperVersion = nil }
-            if let failure, errorMessage != failure { errorMessage = failure }
+            let connErr = failure ?? L10n.shared.fanConnectionLost
+            if errorMessage != connErr { errorMessage = connErr }
+            scheduleTimer()
             return
         }
+
+        consecutiveCommFailures = 0
+        shortRecheckTask?.cancel()
+        shortRecheckTask = nil
+
+        let oldHelper = helper
+        let oldDesired = desiredRequest
+        let oldConfirmed = confirmedRequest
+        let oldPhase = applyPhase
+        let oldClamshell = clamshellEnabled
+
         if helper != .ready { helper = .ready }
         if helperVersion != reply.version { helperVersion = reply.version }
-        let nextNeedsUpdate = (reply.version < FanProtocol.version)
+        if !reply.ok && reply.error == "bad request" {
+            observedProtocolRejection = true
+        }
+        let nextNeedsUpdate = (reply.version < FanProtocol.version) || observedProtocolRejection
         if helperNeedsUpdate != nextNeedsUpdate { helperNeedsUpdate = nextNeedsUpdate }
 
-        let oldRequest = request
-        let oldClamshell = clamshellEnabled
-        if request != reply.request { request = reply.request }
+        if desiredRequest != reply.request { desiredRequest = reply.request }
+        if confirmedRequest != reply.confirmedRequest { confirmedRequest = reply.confirmedRequest }
+        if applyPhase != reply.applyPhase { applyPhase = reply.applyPhase }
         if overheating != reply.overheating { overheating = reply.overheating }
         if unsupported != reply.unsupported { unsupported = reply.unsupported }
         if clamshellEnabled != reply.clamshellEnabled { clamshellEnabled = reply.clamshellEnabled }
@@ -349,14 +455,25 @@ final class FanStore: ObservableObject {
             Notifier.shared.notifyClamshellAbort(abort)
         }
 
-        if oldRequest != request || oldClamshell != clamshellEnabled {
+        if oldHelper != helper || oldDesired != desiredRequest || oldConfirmed != confirmedRequest || oldPhase != applyPhase || oldClamshell != clamshellEnabled {
             scheduleTimer()
         }
-        if !reply.ok, let failure {
-            if reply.error == "bad request" && helperNeedsUpdate {
+
+        if !reply.ok {
+            if reply.error == "bad request" {
                 errorMessage = L10n.shared.fanHelperNeedsUpdateError
-            } else {
+            } else if let failure {
                 errorMessage = reply.error ?? failure
+            }
+        } else if reply.applyPhase == .rejectedReleased {
+            errorMessage = L10n.shared.fanTakeoverRejected
+        } else {
+            let l10n = L10n.shared
+            if errorMessage == l10n.fanConnectionLost
+                || errorMessage == l10n.fanCommandFailed
+                || (!nextNeedsUpdate && errorMessage == l10n.fanHelperNeedsUpdateError)
+                || (reply.applyPhase == .confirmed && errorMessage == l10n.fanTakeoverRejected) {
+                errorMessage = nil
             }
         }
     }
@@ -379,7 +496,16 @@ final class FanStore: ObservableObject {
         runAsAdmin(FanHelperInstall.installScript(helperSource: helperURL.path, plistSource: plistURL.path),
                    prompt: l10n.fanInstallPrompt) { [weak self] error in
             try? FileManager.default.removeItem(at: plistURL)
-            if let error { self?.errorMessage = l10n.fanInstallFailed(error) }
+            if let error {
+                self?.errorMessage = l10n.fanInstallFailed(error)
+            } else {
+                self?.observedProtocolRejection = false
+                self?.consecutiveCommFailures = 0
+                self?.shortRecheckTask?.cancel()
+                self?.shortRecheckTask = nil
+                self?.helper = .connecting
+                self?.errorMessage = nil
+            }
             self?.waitForHelper()
         }
     }
@@ -388,7 +514,14 @@ final class FanStore: ObservableObject {
         let l10n = L10n.shared
         runAsAdmin(FanHelperInstall.uninstallScript, prompt: l10n.fanUninstallPrompt) { [weak self] error in
             if let error { self?.errorMessage = l10n.fanInstallFailed(error) }
-            self?.request = .system
+            self?.observedProtocolRejection = false
+            self?.helperNeedsUpdate = false
+            self?.consecutiveCommFailures = 0
+            self?.shortRecheckTask?.cancel()
+            self?.shortRecheckTask = nil
+            self?.desiredRequest = .system
+            self?.confirmedRequest = .system
+            self?.applyPhase = .idle
             self?.clamshellEnabled = false
             self?.sleepDisabledApplied = false
             self?.lastClamshellAbort = nil
@@ -398,10 +531,12 @@ final class FanStore: ObservableObject {
     }
 
     private func waitForHelper() {
-        Task {
+        Task { [weak self] in
             for _ in 0..<10 {
-                refreshState()
-                if helper == .ready { return }
+                guard let self, self.isInstalled else { return }
+                let reply = await Task.detached { FanStore.send(.status) }.value
+                self.handle(reply, failure: nil)
+                if self.helper == .ready && !self.helperNeedsUpdate { return }
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }

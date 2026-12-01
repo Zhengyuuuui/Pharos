@@ -199,8 +199,14 @@ public enum ChromeInstances {
     public static let appPath = ChromiumBrowser.chrome.appPath
     public static let defaultUserDataDir = ChromiumBrowser.chrome.defaultUserDataDir
 
-    /// Flags Chrome adds or that only describe one launch, not the instance.
-    static let ignoredFlags: Set<String> = ["--new-window", "--flag-switches-begin", "--flag-switches-end"]
+    /// Flags Chrome or LaunchServices add on relaunch/single-launch, not part of the instance preset.
+    static let ignoredFlags: Set<String> = [
+        "--new-window",
+        "--restart",
+        "--restore-last-session",
+        "--flag-switches-begin",
+        "--flag-switches-end",
+    ]
 
     public static func isChromeExecutable(path: String?, argv0: String?) -> Bool {
         ChromiumBrowser.identify(path: path, argv0: argv0) != nil
@@ -257,7 +263,8 @@ public enum ChromeInstances {
             } else if let v = value(arg, "--proxy-server") {
                 config.proxyServer = v
             } else if value(arg, "--remote-allow-origins") != nil || ignoredFlags.contains(arg)
-                        || arg.hasPrefix("--enable-features=") || arg.hasPrefix("--disable-features=") {
+                        || arg.hasPrefix("--enable-features=") || arg.hasPrefix("--disable-features=")
+                        || arg.hasPrefix("-psn_") {
                 continue
             } else if arg.hasPrefix("-") {
                 extras.append(arg)

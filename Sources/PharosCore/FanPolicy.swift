@@ -21,6 +21,8 @@ public enum FanPolicy {
     public static let overheatReleaseCelsius = 88.0
     /// No heartbeat from Pharos for this long → hand fans back to macOS.
     public static let heartbeatTimeout: TimeInterval = 15
+    /// Maximum wall-clock time to keep retrying SMC manual takeover before confirming release to macOS.
+    public static let takeoverTimeout: TimeInterval = 15
 
     public enum Action: Equatable, Sendable {
         /// Return control to macOS (mode 0 + clear the unlock flag).
@@ -151,13 +153,38 @@ public enum FanPolicy {
         guard fan.maxRPM > 0 else { return rpm }
         return Swift.min(Swift.max(rpm, fan.minRPM), fan.maxRPM)
     }
+
+    /// True once every fan's SMC control mode reads `.manual` and its target RPM
+    /// matches `targets` (within 2 RPM for `fpe2`/`flt` quantization). Actual RPM
+    /// is intentionally ignored so rotor spin-up does not block confirmation.
+    public static func isHardwareConfirmed(fans: [FanReading], targets: [Int]) -> Bool {
+        guard !fans.isEmpty, fans.count == targets.count else { return false }
+        for (fan, target) in zip(fans, targets) {
+            guard fan.mode == .manual else { return false }
+            if abs(fan.targetRPM - clamp(target, fan)) > 2 { return false }
+        }
+        return true
+    }
+
+    /// True once SMC readback confirms macOS owns all fans and unlock flag is cleared.
+    public static func isSystemControlConfirmed(fans: [FanReading], unlockEngaged: Bool) -> Bool {
+        !unlockEngaged && fans.allSatisfy { $0.mode != .manual }
+    }
+}
+
+/// Hardware takeover & confirmation lifecycle reported by `pharos-fand`.
+public enum FanApplyPhase: String, Codable, Equatable, Sendable {
+    case idle
+    case switching
+    case confirmed
+    case rejectedReleased
 }
 
 /// Line protocol between Pharos and `pharos-fand` over a Unix socket.
 /// One request line in, one JSON response line out.
 public enum FanProtocol {
     public static let socketPath = "/var/run/pharos-fand.sock"
-    public static let version = 5
+    public static let version = 7
     /// Requests longer than this are rejected unread.
     public static let maxLineBytes = 256
 
@@ -227,6 +254,9 @@ public enum FanProtocol {
         public var ok: Bool
         public var error: String?
         public var request: FanRequest
+        public var confirmedRequest: FanRequest
+        public var applyPhase: FanApplyPhase
+        public var requestGeneration: UInt64
         public var overheating: Bool
         /// The helper couldn't take manual control (unlock rejected); fans stay with macOS.
         public var unsupported: Bool
@@ -238,6 +268,9 @@ public enum FanProtocol {
             ok: Bool,
             error: String? = nil,
             request: FanRequest,
+            confirmedRequest: FanRequest? = nil,
+            applyPhase: FanApplyPhase? = nil,
+            requestGeneration: UInt64 = 0,
             overheating: Bool,
             unsupported: Bool,
             clamshellEnabled: Bool = false,
@@ -248,6 +281,10 @@ public enum FanProtocol {
             self.ok = ok
             self.error = error
             self.request = request
+            let resolvedConfirmed = confirmedRequest ?? (unsupported ? .system : request)
+            self.confirmedRequest = resolvedConfirmed
+            self.applyPhase = applyPhase ?? (unsupported ? .rejectedReleased : (request == .system ? .idle : .confirmed))
+            self.requestGeneration = requestGeneration
             self.overheating = overheating
             self.unsupported = unsupported
             self.clamshellEnabled = clamshellEnabled
@@ -256,7 +293,7 @@ public enum FanProtocol {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case version, ok, error, request, overheating, unsupported
+            case version, ok, error, request, confirmedRequest, applyPhase, requestGeneration, overheating, unsupported
             case clamshellEnabled, sleepDisabledApplied, clamshellAbort
         }
 
@@ -268,6 +305,10 @@ public enum FanProtocol {
             request = try c.decode(FanRequest.self, forKey: .request)
             overheating = try c.decode(Bool.self, forKey: .overheating)
             unsupported = try c.decode(Bool.self, forKey: .unsupported)
+            confirmedRequest = try c.decodeIfPresent(FanRequest.self, forKey: .confirmedRequest) ?? (unsupported ? .system : request)
+            applyPhase = try c.decodeIfPresent(FanApplyPhase.self, forKey: .applyPhase)
+                ?? (unsupported ? .rejectedReleased : (request == .system ? .idle : .confirmed))
+            requestGeneration = try c.decodeIfPresent(UInt64.self, forKey: .requestGeneration) ?? 0
             clamshellEnabled = try c.decodeIfPresent(Bool.self, forKey: .clamshellEnabled) ?? false
             sleepDisabledApplied = try c.decodeIfPresent(Bool.self, forKey: .sleepDisabledApplied) ?? false
             clamshellAbort = try c.decodeIfPresent(ClamshellAbortReason.self, forKey: .clamshellAbort)

@@ -29,6 +29,21 @@
 > **🚀 Pharos v3.2.0 is now live!**
 > Featuring the all-new **Spotlight-Style Proxy Node Picker Popover** with active concurrency latency ping testing and region categorization chips, an **In-App Background Self-Update Engine** powered by Cloudflare Worker edge gateway with GitHub fallback and SHA-256 verification, and **PharosSlimScroller** (3.5 pt ultra-slim overlay scroller) eliminating visual UI noise across all pages. 100% native Swift, zero third-party dependencies.
 
+> [!IMPORTANT]
+> **⚠️ First-Launch Gatekeeper Notice / 首次安装“无法验证开发者”提示说明（必看）**
+>
+> Because Pharos is a free open-source project without a paid Apple Developer notarization certificate, macOS Gatekeeper may show **"Apple could not verify Pharos.app" / “无法验证‘Pharos.app’，无法打开”** after downloading. You can allow it with either method below:  
+> 由于本项目未购买付费 Apple Developer 开发者证书进行公证，首次下载安装时 macOS 会提示“无法验证”或“已损坏/无法打开”，可通过以下**任意一种方法**解决：
+>
+> 1. **System Settings / 系统设置（图形界面推荐）**  
+>    Try opening `Pharos.app` once (click **Done** / **完成**, do *not* move to Trash) → open **System Settings → Privacy & Security** (**系统设置 → 隐私与安全性**) → make sure **App Store and identified developers** (**允许从“App Store 和被认可的开发者”安装**) is enabled → scroll down to the **Security** (**安全性**) section and click **Open Anyway** (**仍要打开**).
+> 2. **Terminal Command / 终端一行命令**  
+>    After dragging `Pharos.app` into `/Applications`, run the following command in Terminal to clear the macOS quarantine attribute:  
+>    将 `Pharos.app` 拖入「应用程序（`/Applications`）」后，在终端执行以下命令清除系统隔离标记即可直接打开：
+>    ```sh
+>    xattr -dr com.apple.quarantine /Applications/Pharos.app
+>    ```
+
 <p align="center">
   <img src="img/01-dashboard-ports.png" width="880" alt="Pharos Dashboard & Ports Overview">
 </p>

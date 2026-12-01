@@ -22,10 +22,10 @@ func testChromeParse() {
     let quoted = ChromeInstances.parse([chrome, "--user-data-dir=\"/Users/me/my profile/\""])
     expectEq(quoted.userDataDir, "/Users/me/my profile", "quoted + trailing slash normalized")
 
-    let normal = ChromeInstances.parse([chrome, "--new-window", "about:blank"])
+    let normal = ChromeInstances.parse([chrome, "--new-window", "--restart", "--restore-last-session", "-psn_0_12345", "about:blank"])
     expect(normal.isDefaultProfile, "no user-data-dir → default profile")
     expectEq(normal.startURL, nil, "about:blank isn't a start URL")
-    expectEq(normal.extraFlags, [], "--new-window is per-launch noise")
+    expectEq(normal.extraFlags, [], "transient launch/restart/PSN flags are ignored")
 }
 
 func testChromeLaunchArgsRoundTrip() {

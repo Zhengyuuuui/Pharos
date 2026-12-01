@@ -84,6 +84,24 @@ public enum ProcessScanner {
         return withUnsafeBytes(of: &copy.pbi_comm) { cString($0) }
     }
 
+    private static let machTimebase: mach_timebase_info_data_t = {
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        if info.denom == 0 {
+            info.numer = 1
+            info.denom = 1
+        }
+        return info
+    }()
+
+    /// Converts Mach absolute time ticks returned by `proc_pid_rusage` into nanoseconds.
+    public static func ticksToNanoseconds(_ ticks: UInt64, numer: UInt32, denom: UInt32) -> UInt64 {
+        guard denom > 0, numer != denom else { return ticks }
+        let n = UInt64(numer)
+        let d = UInt64(denom)
+        return (ticks / d) * n + ((ticks % d) * n) / d
+    }
+
     /// Reads memory footprint and cumulative CPU time in nanoseconds via proc_pid_rusage.
     public static func rusage(_ pid: Int32) -> (footprint: UInt64, cpuTimeNs: UInt64) {
         var usage = rusage_info_v4()
@@ -93,7 +111,9 @@ public enum ProcessScanner {
             }
         }
         if r == 0 {
-            return (usage.ri_phys_footprint, usage.ri_user_time + usage.ri_system_time)
+            let tb = machTimebase
+            let ticks = usage.ri_user_time + usage.ri_system_time
+            return (usage.ri_phys_footprint, ticksToNanoseconds(ticks, numer: tb.numer, denom: tb.denom))
         }
         return (0, 0)
     }

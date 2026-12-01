@@ -1109,10 +1109,33 @@ final class L10n: ObservableObject {
     var fanHelperMissing: String {
         en ? "The fan helper isn't in this build. Reinstall Pharos with `make install`." : "当前版本缺少风扇助手，请用 `make install` 重新安装 Pharos。"
     }
+    var fanConnecting: String {
+        en ? "Connecting to fan helper…" : "正在连接风扇助手…"
+    }
     var fanNotResponding: String {
         en ? "Fan helper installed but not responding. Try uninstalling and installing again." : "风扇助手已安装但没有响应，请卸载后重新安装。"
     }
+    var fanConnectionLost: String {
+        en ? "Lost connection to fan helper. Check whether the background service exited, or reinstall if needed."
+           : "与风扇助手持续失联，请检查后台服务是否已退出；如有需要可卸载后重新安装。"
+    }
     var fanCommandFailed: String { en ? "The fan helper didn't respond." : "风扇助手没有响应。" }
+    var fanRetryConnection: String { en ? "Retry" : "重试连接" }
+    var fanTakeoverRejected: String {
+        en ? "Could not take over fan control; confirmed restored to macOS system control."
+           : "未能接管风扇，已确认恢复系统控制。"
+    }
+    var fanTakingOverStatus: String {
+        en ? "Helper online · Taking over fans (click macOS anytime to cancel)"
+           : "助手在线 · 正在接管风扇控制（可随时点回系统控制）"
+    }
+    var fanRestoringSystemStatus: String {
+        en ? "Helper online · Restoring macOS control…"
+           : "助手在线 · 正在恢复系统控制…"
+    }
+    func fanConfirmedStatus(_ mode: String) -> String {
+        en ? "Hardware confirmed · \(mode)" : "硬件已确认 · \(mode)"
+    }
     var fanModeSystem: String { en ? "macOS" : "系统控制" }
     var fanModeCurve: String { en ? "Smart Curve" : "智能曲线" }
     var fanModeFixed: String { en ? "Fixed speed" : "固定转速" }
@@ -1140,8 +1163,8 @@ final class L10n: ObservableObject {
            : "安全措施：Pharos 退出、崩溃或 15 秒无响应时，风扇自动交还系统；睡眠唤醒后重新应用。在智能曲线模式下达 95°C 触发满速保护；固定转速模式严格锁定所选转速。"
     }
     var fanHelperNeedsUpdateNotice: String {
-        en ? "A new helper update is available (adds Clamshell Agent Guard with thermal runaway protection & proactive fan control)."
-           : "核心硬件控制驱动有新版本（新增「AI Agent 盒盖清醒守护」与密闭书包高热紧急熔断保护），请点击更新。"
+        en ? "A new helper update is available (syncs custom 65–110°C thermal guard bounds and latest hardware fixes)."
+           : "核心硬件控制驱动有新版本（支持 65–110°C 自定义盒盖温控范围与最新散热适配），请点击更新。"
     }
     var fanUpdateHelper: String { en ? "Update Helper…" : "更新核心驱动…" }
     var fanHelperNeedsUpdateError: String {
