@@ -84,6 +84,7 @@ struct FavoritesLauncherView: View {
                 }
                 .padding(.horizontal, PharosSpacing.xs)
                 .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
+                .pharosSlimScroller(.horizontal)
             }
             .scrollIndicators(.visible, axes: .horizontal)
         }
