@@ -480,6 +480,14 @@ final class L10n: ObservableObject {
     var removeFavorite: String { en ? "Remove" : "移除" }
     var rename: String { en ? "Rename" : "重命名" }
     var notRunning: String { en ? "Not running" : "未运行" }
+    var favoriteLauncherNoCommand: String { en ? "Start command not set" : "未配置启动命令" }
+    var favoriteLauncherSetCommand: String { en ? "Set start command" : "设置启动命令" }
+    var favoriteLauncherViewPorts: String { en ? "View ports" : "查看端口" }
+    var favoriteLauncherDetails: String { en ? "Project details" : "项目详情" }
+    func favoriteLauncherRunning(ports: String, memory: String) -> String {
+        let running = en ? "Running" : "运行中"
+        return ports.isEmpty ? "\(running) · \(memory)" : "\(running) · \(ports) · \(memory)"
+    }
     var stoppedShort: String { en ? "off" : "未运行" }
     func notRunningLastPorts(_ ports: String) -> String { en ? "Not running · last seen on \(ports)" : "未运行 · 上次端口 \(ports)" }
     func runningSummary(ports: Int, memory: String) -> String {

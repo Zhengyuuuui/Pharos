@@ -70,6 +70,11 @@ enum PharosColor {
     static let amber = Color(red: 0.96, green: 0.62, blue: 0.12)
     static let error = Color.red
 
+    static let favoritePreviewGlow = dynamic(
+        light: 0.885, dark: 0.245,
+        lightContrast: 0.825, darkContrast: 0.285
+    )
+
     private static func dynamic(
         light: CGFloat,
         dark: CGFloat,

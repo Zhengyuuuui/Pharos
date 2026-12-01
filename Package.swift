@@ -8,7 +8,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     targets: [
         .target(name: "PharosCore", swiftSettings: lang),
-        .executableTarget(name: "Pharos", dependencies: ["PharosCore"], swiftSettings: lang),
+        .executableTarget(name: "Pharos", dependencies: ["PharosCore"],
+                          resources: [.copy("Resources/FavoritesLauncherFolder.png"),
+                                      .copy("Resources/FavoritesLauncherFolderLight.png")], swiftSettings: lang),
         // Optional root helper for fan control; installed only from Settings.
         .executableTarget(name: "pharos-fand", dependencies: ["PharosCore"], swiftSettings: lang),
         // Optional root helper for battery charging control; installed only from Battery page.

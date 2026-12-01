@@ -93,7 +93,7 @@ struct PortsOverviewView: View {
         PharosPage {
             PharosPageHeader(title: l10n.portsOverview)
         } content: {
-            FavoritesTable(onSelect: onSelectFavorite)
+            FavoritesLauncherView(onSelect: onSelectFavorite)
 
             PharosSection(title: l10n.overview, systemImage: "gauge.with.dots.needle.33percent") {
                 LazyVGrid(columns: metricColumns, alignment: .leading, spacing: PharosSpacing.l) {
