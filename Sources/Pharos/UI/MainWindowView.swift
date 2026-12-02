@@ -210,7 +210,7 @@ struct MainWindowView: View {
             }
             .overlay(alignment: .top) {
                 TunableFrostedHeader(transparency: trafficLightGlassTransparency)
-                    .frame(height: 52)
+                    .frame(height: 40)
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .topTrailing) {
@@ -469,7 +469,7 @@ struct MainWindowView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.top, 44)
+        .padding(.top, 38)
         .padding(.bottom, 12)
     }
 
@@ -786,11 +786,16 @@ private struct TunableFrostedHeader: View {
     var transparency: Double
 
     var body: some View {
-        let solidRatio = min(0.48, max(0.20, 0.44 - transparency * 0.16))
-        PharosTopEdgeFade(
-            color: PharosColor.surface,
-            height: 52,
-            solidRatio: solidRatio
+        let strength = min(1.0, max(0.0, 1.0 - transparency * 0.35))
+        LinearGradient(
+            stops: [
+                .init(color: PharosColor.surface.opacity(0.96 * strength), location: 0.0),
+                .init(color: PharosColor.surface.opacity(0.82 * strength), location: 0.65),
+                .init(color: PharosColor.surface.opacity(0.35 * strength), location: 0.85),
+                .init(color: PharosColor.surface.opacity(0.0), location: 1.0)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
         )
     }
 }
