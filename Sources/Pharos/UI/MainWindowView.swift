@@ -12,6 +12,7 @@ struct MainWindowView: View {
     @ObservedObject private var updateStore = UpdateStore.shared
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var battery = BatteryStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pharos.trafficLightGlassTransparency") private var trafficLightGlassTransparency: Double = 0.75
     @AppStorage("pharos.showInspector") private var showInspector: Bool = true
     @State private var selection: SidebarItem?
@@ -48,29 +49,44 @@ struct MainWindowView: View {
         GeometryReader { proxy in
             let isWideScreen = proxy.size.width >= 1180
             let isInspectorVisible = isWideScreen && showInspector
+            let isSidebarCollapsed = (selection == .portsOverview || selection == nil)
 
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .top, spacing: 0) {
-                    // 1. Floating Sidebar Island (圆角矩形悬浮浮岛，内置交通灯)
-                    sidebarIsland(isWideScreen: isWideScreen)
-                        .frame(width: 236)
-                        .frame(maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(Color.black.opacity(0.045))
-                                .offset(y: 1.5)
-                        )
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(PharosColor.surface)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
-                        )
-                        .padding(.vertical, 10)
-                        .padding(.trailing, 14) // 14pt 导航与中间区隔离带
+                    // 1. Left Navigation: Floating Capsule Icon Dock on Dashboard, Full Floating Sidebar Island on all other pages
+                    Group {
+                        if isSidebarCollapsed {
+                            CollapsedSidebarDock(
+                                selection: $selection,
+                                showNotificationCenter: $showNotificationCenter,
+                                showInspector: $showInspector,
+                                isWideScreen: isWideScreen
+                            )
+                            .padding(.trailing, 10)
+                            .transition(.opacity)
+                        } else {
+                            sidebarIsland(isWideScreen: isWideScreen)
+                                .frame(width: 236)
+                                .frame(maxHeight: .infinity)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(Color.black.opacity(0.045))
+                                        .offset(y: 1.5)
+                                )
+                                .background(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .fill(PharosColor.surface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
+                                )
+                                .padding(.vertical, 10)
+                                .padding(.trailing, 14) // 14pt 导航与中间区隔离带
+                                .transition(.opacity)
+                        }
+                    }
 
                     // 2. Detail Canvas (Fluid Flex) with non-intrusive bottom-center floating morphing pill
                     detailView
@@ -116,6 +132,7 @@ struct MainWindowView: View {
                         .transition(.opacity)
                     }
                 }
+                .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.03), value: isSidebarCollapsed)
 
                 // 4. Bento Floating Notification Center Drawer (no arrowed popover; glides out next to sidebar header)
                 if showNotificationCenter {
@@ -146,7 +163,7 @@ struct MainWindowView: View {
                             }
                         }
                     )
-                    .padding(.leading, 250)
+                    .padding(.leading, isSidebarCollapsed ? 76 : 250)
                     .padding(.top, 14)
                     .transition(
                         .asymmetric(
