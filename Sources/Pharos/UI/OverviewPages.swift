@@ -126,23 +126,7 @@ struct PortsOverviewView: View {
                     PortDistributionView(projects: store.projects, onSelectProject: onSelect)
                 }
 
-                HStack(alignment: .top, spacing: PharosSpacing.l) {
-                    PharosSection(title: l10n.memoryByProject, systemImage: "chart.bar") {
-                        ProjectMemoryBars(projects: store.projects)
-                    }
-                    PharosSection(title: l10n.devMemoryTrend, systemImage: "chart.xyaxis.line") {
-                        Text(l10n.lastHour)
-                            .font(PharosFont.caption)
-                            .foregroundStyle(PharosColor.textTertiary)
-                    } content: {
-                        if store.history.samples.count < 2 {
-                            CollectingHint()
-                        } else {
-                            DevTrendChart(history: store.history)
-                                .frame(height: max(160, CGFloat(store.projects.count) * 24))
-                        }
-                    }
-                }
+                ProjectMemoryTreemapView(projects: store.projects)
 
                 PharosSection(title: l10n.runningProjects, systemImage: "shippingbox") {
                     portTable

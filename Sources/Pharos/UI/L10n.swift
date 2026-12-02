@@ -160,8 +160,12 @@ final class L10n: ObservableObject {
     var lastHour: String { en ? "Last hour" : "近 1 小时" }
     var memoryTrend: String { en ? "Memory Trend" : "内存趋势" }
     var devProjects: String { en ? "Dev Projects" : "开发项目" }
-    var devMemoryTrend: String { en ? "Dev Projects Memory" : "开发项目内存趋势" }
     var memoryByProject: String { en ? "Memory by Project" : "各项目内存" }
+    var projectMemoryTreemapChoose: String { en ? "Choose a project" : "选择项目" }
+    var projectMemoryTreemapEmpty: String { en ? "No project memory data" : "暂无项目内存数据" }
+    func projectMemoryTreemapReadout(_ project: String, memory: String) -> String {
+        "\(project) · \(memory)"
+    }
     var portMap: String { en ? "Port Map" : "端口分布" }
     var portMapLocalOnly: String { en ? "Local only" : "仅本机" }
     var portMapNonLoopback: String { en ? "Non-loopback" : "非回环" }
