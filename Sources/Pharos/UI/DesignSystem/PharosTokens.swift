@@ -70,6 +70,28 @@ enum PharosColor {
     static let amber = Color(red: 0.96, green: 0.62, blue: 0.12)
     static let error = Color.red
 
+    /// Translucent frosted-gray glass folder shell tokens (Running Projects stacked folders).
+    static let folderBackTop = dynamic(
+        light: 0.73, dark: 0.155,
+        lightContrast: 0.66, darkContrast: 0.130
+    )
+    static let folderBackBottom = dynamic(
+        light: 0.66, dark: 0.115,
+        lightContrast: 0.58, darkContrast: 0.095
+    )
+    static let folderPaper = dynamic(
+        light: 0.995, dark: 0.265,
+        lightContrast: 1.0, darkContrast: 0.300
+    )
+    static let folderGlassTop = dynamic(
+        light: 0.81, dark: 0.245,
+        lightContrast: 0.76, darkContrast: 0.265
+    )
+    static let folderGlassBottom = dynamic(
+        light: 0.72, dark: 0.175,
+        lightContrast: 0.66, darkContrast: 0.195
+    )
+
     private static func dynamic(
         light: CGFloat,
         dark: CGFloat,

@@ -495,6 +495,15 @@ final class L10n: ObservableObject {
 
     var favorites: String { en ? "Favorites" : "常用项目" }
     var runningProjects: String { en ? "Running" : "运行中的项目" }
+    var folderFilterAll: String { en ? "All" : "全部" }
+    var folderFilterExposed: String { en ? "Exposed" : "对外暴露" }
+    var folderFilterPinned: String { en ? "Pinned" : "已收藏" }
+    var folderSearchPlaceholder: String { en ? "Filter project or port…" : "搜项目或端口…" }
+    var folderSearchEmpty: String { en ? "No matching running projects" : "没有匹配的运行中项目" }
+    var folderOpenDetails: String { en ? "Details" : "详情" }
+    func folderProcesses(_ n: Int) -> String {
+        en ? "\(n) proc" : "\(n) 进程"
+    }
     var addWorkspace: String { en ? "Add Workspace…" : "添加工作区…" }
     var addWorkspaceMessage: String {
         en ? "Choose project folders. Pharos reads package.json, Makefile, manage.py… to find the start command."
