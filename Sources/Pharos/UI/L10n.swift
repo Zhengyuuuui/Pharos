@@ -163,6 +163,33 @@ final class L10n: ObservableObject {
     var devMemoryTrend: String { en ? "Dev Projects Memory" : "开发项目内存趋势" }
     var memoryByProject: String { en ? "Memory by Project" : "各项目内存" }
     var portMap: String { en ? "Port Map" : "端口分布" }
+    var portMapLocalOnly: String { en ? "Local only" : "仅本机" }
+    var portMapNonLoopback: String { en ? "Non-loopback" : "非回环" }
+    var portMapNonLoopbackHelp: String {
+        en ? "Bound to at least one non-loopback address. Reachability depends on the address and firewall."
+           : "至少绑定了一个非回环地址。实际可达性取决于监听地址和防火墙。"
+    }
+    var portMapAxis: String {
+        en ? "Port numbers from 0 to 65535, with additional spacing between nearby ports"
+           : "端口号从 0 到 65535，相邻端口适当拉开"
+    }
+    var portMapEmpty: String { en ? "No listening ports" : "没有正在监听的端口" }
+    var portMapViewProject: String { en ? "View Project" : "查看项目" }
+    func portMapPoint(_ port: UInt16, project: String) -> String {
+        en ? "Port \(port), \(project)" : "端口 \(port)，\(project)"
+    }
+    func portMapGroup(_ port: UInt16, count: Int) -> String {
+        en ? "\(count) ports near \(port)" : "端口 \(port) 附近的 \(count) 个端口"
+    }
+    func portMapPointSummary(_ memory: String?, count: Int) -> String {
+        if en {
+            let memoryLabel = memory.map { "Listener memory \($0)" } ?? "Listener memory unavailable"
+            let portCount = count == 1 ? "1 project port" : "\(count) project ports"
+            return "\(memoryLabel) · \(portCount)"
+        }
+        let memoryLabel = memory.map { "监听进程内存 \($0)" } ?? "监听进程内存不可用"
+        return "\(memoryLabel) · 项目共 \(count) 个端口"
+    }
     var project: String { en ? "Project" : "项目" }
     var port: String { en ? "Port" : "端口" }
     var exposed: String { en ? "Exposed" : "对外暴露" }

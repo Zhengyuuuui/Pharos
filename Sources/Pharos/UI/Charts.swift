@@ -239,45 +239,6 @@ struct TopAppsChart: View {
     }
 }
 
-/// Every listening port placed on a log-scaled number line, colored by project.
-struct PortMapChart: View {
-    @ObservedObject private var l10n = L10n.shared
-    let projects: [Project]
-
-    private struct Entry: Identifiable {
-        let project: String
-        let port: ListeningPort
-        var id: String { "\(project):\(port.port)" }
-    }
-
-    var body: some View {
-        let entries = projects.flatMap { p in p.ports.map { Entry(project: p.name, port: $0) } }
-        let names = projects.map(\.name)
-        Chart(entries) { e in
-            PointMark(x: .value(l10n.port, Double(e.port.port)),
-                      y: .value(l10n.project, e.project))
-                .foregroundStyle(by: .value(l10n.project, e.project))
-                .symbol(e.port.loopbackOnly ? .circle : .diamond)
-                .symbolSize(70)
-                .annotation(position: .top, spacing: 2) {
-                    Text(String(e.port.port))
-                        .font(.system(size: 9).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-        }
-        .chartXScale(domain: 1000...65535, type: .log)
-        .chartXAxis {
-            AxisMarks(values: [1024, 3000, 5000, 8000, 10000, 20000, 40000, 65535]) { v in
-                AxisGridLine()
-                AxisValueLabel { if let d = v.as(Double.self) { Text(String(Int(d))) } }
-            }
-        }
-        .chartForegroundStyleScale(domain: names, range: Palette.colors(names.count))
-        .chartLegend(.hidden)
-        .frame(height: max(100, CGFloat(projects.count) * 26 + 30))
-    }
-}
-
 /// Memory-pressure gauge chip (green / yellow / red, like Activity Monitor).
 struct PressureBadge: View {
     @ObservedObject private var l10n = L10n.shared

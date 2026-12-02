@@ -2,6 +2,7 @@ import PharosCore
 
 expectEq(Core.version, "0.2.0", "core version")
 testListeningPortMerge()
+testPortDistributionProfile()
 testGrouping()
 testChromeFilteringInProjectGrouper()
 testShortCommand()

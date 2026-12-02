@@ -123,15 +123,7 @@ struct PortsOverviewView: View {
                 }
             } else {
                 PharosSection(title: l10n.portMap, systemImage: "point.3.connected.trianglepath.dotted") {
-                    VStack(alignment: .leading, spacing: PharosSpacing.m) {
-                        PortMapChart(projects: store.projects)
-                        HStack(spacing: PharosSpacing.m) {
-                            Label(l10n.localOnly, systemImage: "circle.fill")
-                            Label(l10n.allInterfaces, systemImage: "diamond.fill")
-                        }
-                        .font(PharosFont.caption)
-                        .foregroundStyle(PharosColor.textSecondary)
-                    }
+                    PortDistributionView(projects: store.projects, onSelectProject: onSelect)
                 }
 
                 HStack(alignment: .top, spacing: PharosSpacing.l) {
