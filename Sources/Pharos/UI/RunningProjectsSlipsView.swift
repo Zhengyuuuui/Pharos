@@ -3,7 +3,7 @@ import PharosCore
 
 /// Compact vertical stacked frosted-gray glass folders ("紧凑双列磨砂灰玻璃文件夹叠") for Running Projects.
 /// Uses a silver-gray back shell, crisp inner white paper sheet, and translucent frosted-gray glass front flap
-/// with zero live backdrop blur passes so hover expansion stays fluid and low-GPU.
+/// with zero live backdrop blur, hover dwell intent (scroll-safe), and lazy collapsed rendering.
 struct RunningProjectsSlipsView: View {
     @EnvironmentObject private var store: ProjectStore
     @ObservedObject private var workspaces = WorkspaceStore.shared
@@ -23,21 +23,22 @@ struct RunningProjectsSlipsView: View {
     @State private var query: String = ""
     @State private var hoveredID: String? = nil
     @State private var isInsideDeck: Bool = false
+    @State private var pendingHoverTask: Task<Void, Never>? = nil
     @State private var collapseTask: Task<Void, Never>? = nil
     @State private var containerWidth: CGFloat = 680
 
-    private let stackOverlap: CGFloat = 28
+    private let stackOverlap: CGFloat = 26
     private static let twoColumnThreshold: CGFloat = 580
 
-    private var exposedCount: Int {
-        projects.filter { p in p.ports.contains { !$0.loopbackOnly } }.count
+    private var pinnedProjectIDs: Set<String> {
+        var ids: Set<String> = []
+        for p in projects where workspaces.favorite(forDirectory: p.directory) != nil {
+            ids.insert(p.id)
+        }
+        return ids
     }
 
-    private var pinnedCount: Int {
-        projects.filter { workspaces.favorite(forDirectory: $0.directory) != nil }.count
-    }
-
-    private var filteredProjects: [Project] {
+    private func filteredProjects(pinnedIDs: Set<String>) -> [Project] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedPort = trimmed.hasPrefix(":") ? String(trimmed.dropFirst()) : trimmed
 
@@ -48,7 +49,7 @@ struct RunningProjectsSlipsView: View {
             case .exposed:
                 guard project.ports.contains(where: { !$0.loopbackOnly }) else { return false }
             case .pinned:
-                guard workspaces.favorite(forDirectory: project.directory) != nil else { return false }
+                guard pinnedIDs.contains(project.id) else { return false }
             }
 
             guard !trimmed.isEmpty else { return true }
@@ -75,11 +76,17 @@ struct RunningProjectsSlipsView: View {
     }
 
     var body: some View {
-        let visible = filteredProjects
+        let pinnedIDs = pinnedProjectIDs
+        let exposedCount = projects.reduce(0) { $0 + ($1.ports.contains { !$0.loopbackOnly } ? 1 : 0) }
+        let visible = filteredProjects(pinnedIDs: pinnedIDs)
         let useTwoColumns = containerWidth >= Self.twoColumnThreshold && visible.count >= 4
 
         VStack(alignment: .leading, spacing: PharosSpacing.titleToCard) {
-            headerBar(visibleCount: visible.count)
+            headerBar(
+                visibleCount: visible.count,
+                exposedCount: exposedCount,
+                pinnedCount: pinnedIDs.count
+            )
 
             if visible.isEmpty {
                 PharosCard {
@@ -97,13 +104,13 @@ struct RunningProjectsSlipsView: View {
                         let rightItems = Array(visible.dropFirst(splitIndex))
 
                         HStack(alignment: .top, spacing: PharosSpacing.l) {
-                            folderStackColumn(items: leftItems, totalVisibleCount: visible.count)
+                            folderStackColumn(items: leftItems, totalVisibleCount: visible.count, pinnedIDs: pinnedIDs)
                                 .frame(maxWidth: .infinity)
-                            folderStackColumn(items: rightItems, totalVisibleCount: visible.count)
+                            folderStackColumn(items: rightItems, totalVisibleCount: visible.count, pinnedIDs: pinnedIDs)
                                 .frame(maxWidth: .infinity)
                         }
                     } else {
-                        folderStackColumn(items: visible, totalVisibleCount: visible.count)
+                        folderStackColumn(items: visible, totalVisibleCount: visible.count, pinnedIDs: pinnedIDs)
                             .frame(maxWidth: 420, alignment: .leading)
                     }
                 }
@@ -114,6 +121,8 @@ struct RunningProjectsSlipsView: View {
                         collapseTask?.cancel()
                         collapseTask = nil
                     } else {
+                        pendingHoverTask?.cancel()
+                        pendingHoverTask = nil
                         scheduleCollapse()
                     }
                 }
@@ -130,18 +139,19 @@ struct RunningProjectsSlipsView: View {
             }
         }
         .onChange(of: filter) { _, _ in
+            cancelHoverTasks()
             hoveredID = nil
         }
         .onChange(of: query) { _, _ in
+            cancelHoverTasks()
             hoveredID = nil
         }
         .onDisappear {
-            collapseTask?.cancel()
-            collapseTask = nil
+            cancelHoverTasks()
         }
     }
 
-    private func folderStackColumn(items: [Project], totalVisibleCount: Int) -> some View {
+    private func folderStackColumn(items: [Project], totalVisibleCount: Int, pinnedIDs: Set<String>) -> some View {
         VStack(spacing: -stackOverlap) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, project in
                 let expanded = isFolderExpanded(project, visibleCount: totalVisibleCount)
@@ -150,13 +160,14 @@ struct RunningProjectsSlipsView: View {
                 FrostedGlassFolderCard(
                     project: project,
                     isExpanded: expanded,
+                    isPinned: pinnedIDs.contains(project.id),
                     isLast: isLast,
                     stackOverlap: stackOverlap,
                     onHoverEnter: {
                         collapseTask?.cancel()
                         collapseTask = nil
                         isInsideDeck = true
-                        setHovered(project.id)
+                        scheduleHoverFocus(project.id)
                     },
                     onSelect: onSelect
                 )
@@ -167,7 +178,7 @@ struct RunningProjectsSlipsView: View {
 
     // MARK: - Header with Filter Tabs & Quick Search Capsule
 
-    private func headerBar(visibleCount: Int) -> some View {
+    private func headerBar(visibleCount: Int, exposedCount: Int, pinnedCount: Int) -> some View {
         HStack(alignment: .center, spacing: PharosSpacing.s) {
             HStack(alignment: .firstTextBaseline, spacing: PharosSpacing.s) {
                 Image(systemName: "folder")
@@ -261,14 +272,31 @@ struct RunningProjectsSlipsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Fluid Interruptible Spring Hover State
+    // MARK: - Scroll-Safe Hover Dwell & Fluid Spring Transitions
+
+    /// Waits briefly before expanding so wheel/trackpad scrolling or rapid cursor sweeps
+    /// never trigger mid-scroll ScrollView height jumps.
+    private func scheduleHoverFocus(_ id: String) {
+        guard hoveredID != id else {
+            pendingHoverTask?.cancel()
+            pendingHoverTask = nil
+            return
+        }
+        pendingHoverTask?.cancel()
+        let dwellMs = hoveredID == nil ? 90 : 45
+        pendingHoverTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(dwellMs))
+            guard !Task.isCancelled, isInsideDeck else { return }
+            setHovered(id)
+        }
+    }
 
     private func setHovered(_ id: String?) {
         guard hoveredID != id else { return }
         if reduceMotion {
             hoveredID = id
         } else {
-            withAnimation(.spring(duration: 0.28, bounce: 0.04)) {
+            withAnimation(.spring(duration: 0.24, bounce: 0.03)) {
                 hoveredID = id
             }
         }
@@ -277,10 +305,17 @@ struct RunningProjectsSlipsView: View {
     private func scheduleCollapse() {
         collapseTask?.cancel()
         collapseTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(140))
+            try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled, !isInsideDeck else { return }
             setHovered(nil)
         }
+    }
+
+    private func cancelHoverTasks() {
+        pendingHoverTask?.cancel()
+        pendingHoverTask = nil
+        collapseTask?.cancel()
+        collapseTask = nil
     }
 }
 
@@ -288,7 +323,6 @@ struct RunningProjectsSlipsView: View {
 
 private struct FrostedGlassFolderCard: View {
     @EnvironmentObject private var store: ProjectStore
-    @ObservedObject private var workspaces = WorkspaceStore.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -296,6 +330,7 @@ private struct FrostedGlassFolderCard: View {
 
     let project: Project
     let isExpanded: Bool
+    let isPinned: Bool
     let isLast: Bool
     let stackOverlap: CGFloat
     let onHoverEnter: () -> Void
@@ -303,21 +338,21 @@ private struct FrostedGlassFolderCard: View {
 
     @State private var isTabHovered = false
 
-    private let foldedHeight: CGFloat = 82
-    private let expandedHeight: CGFloat = 158
+    private static let homePath = FileManager.default.homeDirectoryForCurrentUser.path
+
+    private let foldedHeight: CGFloat = 76
+    private let expandedHeight: CGFloat = 148
     private let frontTabHeight: CGFloat = 18
     private let frontTabWidth: CGFloat = 110
     private let cornerRadius: CGFloat = 13
 
     private var primaryPort: ListeningPort? { project.ports.first }
     private var hasExposedPort: Bool { project.ports.contains { !$0.loopbackOnly } }
-    private var isPinned: Bool { workspaces.favorite(forDirectory: project.directory) != nil }
 
     private var shortenedDirectory: String? {
         guard let dir = project.directory else { return nil }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        if dir.hasPrefix(home) {
-            return "~" + dir.dropFirst(home.count)
+        if dir.hasPrefix(Self.homePath) {
+            return "~" + dir.dropFirst(Self.homePath.count)
         }
         return dir
     }
@@ -325,7 +360,7 @@ private struct FrostedGlassFolderCard: View {
     var body: some View {
         let isDark = colorScheme == .dark
         let totalHeight = isExpanded ? expandedHeight : foldedHeight
-        let frontFlapTopOffset: CGFloat = isExpanded ? 54 : 10
+        let frontFlapTopOffset: CGFloat = isExpanded ? 52 : 9
         let frontFlapHeight = totalHeight - frontFlapTopOffset
 
         let backShellShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -337,7 +372,7 @@ private struct FrostedGlassFolderCard: View {
         )
 
         ZStack(alignment: .topLeading) {
-            // Layer 1: Silver-gray folder back shell (distinct gray backing so white paper pops)
+            // Layer 1: Silver-gray folder back shell
             backShellShape
                 .fill(
                     LinearGradient(
@@ -352,10 +387,10 @@ private struct FrostedGlassFolderCard: View {
                         lineWidth: 0.6
                     )
                 }
-                .padding(.top, isExpanded ? 14 : 3)
+                .padding(.top, isExpanded ? 13 : 3)
                 .frame(height: totalHeight, alignment: .bottom)
 
-            // Layer 2: Crisp white paper sheet tucked inside the silver-gray shell (slides out on hover)
+            // Layer 2: Crisp white paper sheet tucked inside (content built lazily only when expanded)
             ZStack(alignment: .topLeading) {
                 paperShape
                     .fill(PharosColor.folderPaper)
@@ -366,51 +401,51 @@ private struct FrostedGlassFolderCard: View {
                         )
                     }
 
-                // Printed technical sheet revealed cleanly above the frosted glass front pocket
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(alignment: .center, spacing: PharosSpacing.s) {
-                        Text(project.startCommand)
-                            .font(PharosFont.technical)
-                            .foregroundStyle(PharosColor.textPrimary.opacity(0.88))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .help(project.startCommand)
-
-                        Spacer(minLength: PharosSpacing.xs)
-
-                        if project.ports.count > 1 {
-                            PortChips(ports: Array(project.ports.dropFirst()))
-                        } else if project.processCount > 1 {
-                            Text(l10n.folderProcesses(project.processCount))
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(PharosColor.textTertiary)
-                        }
-                    }
-
-                    if let dir = shortenedDirectory {
-                        HStack(spacing: 4) {
-                            Image(systemName: "folder")
-                                .font(.system(size: 9.5))
-                            Text(dir)
-                                .font(.system(size: 10.5))
+                if isExpanded {
+                    VStack(alignment: .leading, spacing: 4.5) {
+                        HStack(alignment: .center, spacing: PharosSpacing.s) {
+                            Text(project.startCommand)
+                                .font(PharosFont.technical)
+                                .foregroundStyle(PharosColor.textPrimary.opacity(0.88))
                                 .lineLimit(1)
-                                .truncationMode(.head)
+                                .truncationMode(.middle)
+                                .help(project.startCommand)
+
+                            Spacer(minLength: PharosSpacing.xs)
+
+                            if project.ports.count > 1 {
+                                PortChips(ports: Array(project.ports.dropFirst()))
+                            } else if project.processCount > 1 {
+                                Text(l10n.folderProcesses(project.processCount))
+                                    .font(.system(size: 10).monospacedDigit())
+                                    .foregroundStyle(PharosColor.textTertiary)
+                            }
                         }
-                        .foregroundStyle(PharosColor.textSecondary)
-                        .help(project.directory ?? dir)
+
+                        if let dir = shortenedDirectory {
+                            HStack(spacing: 4) {
+                                Image(systemName: "folder")
+                                    .font(.system(size: 9.5))
+                                Text(dir)
+                                    .font(.system(size: 10.5))
+                                    .lineLimit(1)
+                                    .truncationMode(.head)
+                            }
+                            .foregroundStyle(PharosColor.textSecondary)
+                            .help(project.directory ?? dir)
+                        }
                     }
+                    .padding(.horizontal, PharosSpacing.m)
+                    .padding(.top, 8)
+                    .transition(.opacity.combined(with: .offset(y: 6)))
                 }
-                .padding(.horizontal, PharosSpacing.m)
-                .padding(.top, 9)
-                .offset(y: isExpanded ? 0 : 7)
-                .opacity(isExpanded ? 1 : 0)
             }
             .clipShape(paperShape)
             .padding(.horizontal, 9)
-            .frame(height: max(40, totalHeight - 10), alignment: .top)
+            .frame(height: max(38, totalHeight - 10), alignment: .top)
             .offset(y: isExpanded ? 0 : 1)
 
-            // Layer 3: Frosted translucent silver-gray outer glass shell (pure alpha gradient — zero live blur)
+            // Layer 3: Frosted translucent silver-gray outer glass shell (zero live blur)
             ZStack(alignment: .topLeading) {
                 frontFlapShape
                     .fill(
@@ -454,7 +489,6 @@ private struct FrostedGlassFolderCard: View {
                             lineWidth: isExpanded ? 1.15 : 0.95
                         )
                     }
-                    // Constant shadow radius (only alpha animates — avoids per-frame blur reallocation)
                     .shadow(
                         color: Color.black.opacity(isExpanded ? (isDark ? 0.30 : 0.09) : 0.0),
                         radius: 4,
@@ -462,7 +496,7 @@ private struct FrostedGlassFolderCard: View {
                         y: 2
                     )
 
-                // Front Glass Shell Content: S-curve Port Ear + Spine Row + Expanded Actions
+                // Front Glass Shell Content
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .center, spacing: 0) {
                         tabContent
@@ -494,7 +528,7 @@ private struct FrostedGlassFolderCard: View {
                                 .foregroundStyle(PharosColor.textPrimary.opacity(isExpanded ? 1.0 : 0.82))
                         }
                         .padding(.horizontal, PharosSpacing.m + 1)
-                        .frame(height: 28)
+                        .frame(height: 26)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -523,7 +557,7 @@ private struct FrostedGlassFolderCard: View {
                             StopButton(project: project, compact: true)
                         }
                         .padding(.horizontal, PharosSpacing.m + 1)
-                        .padding(.top, 10)
+                        .padding(.top, 9)
                         .transition(.opacity.combined(with: .offset(y: 4)))
                     }
                 }

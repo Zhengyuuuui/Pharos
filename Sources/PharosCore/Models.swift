@@ -95,9 +95,13 @@ public struct Project: Hashable, Sendable, Identifiable {
     public let helpers: [ProcessSnapshot]
     public let ports: [ListeningPort]
     public let memoryBytes: UInt64
+    /// Precomputed portable start command (e.g. "pnpm run dev", "cargo run", "uv run main.py"),
+    /// computed off-main-thread during grouping so SwiftUI renders never perform synchronous disk I/O.
+    public let startCommand: String
 
     public init(id: String, name: String, directory: String?, listeners: [ProcessSnapshot],
-                helpers: [ProcessSnapshot], ports: [ListeningPort], memoryBytes: UInt64) {
+                helpers: [ProcessSnapshot], ports: [ListeningPort], memoryBytes: UInt64,
+                startCommand: String? = nil) {
         self.id = id
         self.name = name
         self.directory = directory
@@ -105,20 +109,16 @@ public struct Project: Hashable, Sendable, Identifiable {
         self.helpers = helpers
         self.ports = ports
         self.memoryBytes = memoryBytes
+        if let startCommand {
+            self.startCommand = startCommand
+        } else if let dir = directory, let listener = listeners.first,
+                  let cmd = LaunchDetector.command(forRunning: listener.arguments, in: dir) {
+            self.startCommand = cmd
+        } else {
+            self.startCommand = listeners.first?.shortCommand ?? name
+        }
     }
 
     public var allPIDs: [Int32] { listeners.map(\.pid) + helpers.map(\.pid) }
     public var processCount: Int { listeners.count + helpers.count }
-
-    /// A clean, highly portable start command recognized for this project (e.g. "pnpm run dev",
-    /// "cargo run", "go run .", "uv run main.py"), optimized for sharing and reuse across machines.
-    /// Falls back to the listening process's shortCommand if no project manifest is matched.
-    public var startCommand: String {
-        if let dir = directory, let listener = listeners.first {
-            if let cmd = LaunchDetector.command(forRunning: listener.arguments, in: dir) {
-                return cmd
-            }
-        }
-        return listeners.first?.shortCommand ?? name
-    }
 }
