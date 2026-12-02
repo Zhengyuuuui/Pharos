@@ -277,8 +277,36 @@ struct PharosMoreMenu<Content: View>: View {
     }
 }
 
+/// Smooth multi-stop progressive fade mask along the top edge of scrollable regions
+/// so scrolled content dissolves softly into the background instead of hard-clipping.
+struct PharosTopEdgeFade: View {
+    let color: Color
+    var height: CGFloat = 44
+    var solidRatio: CGFloat = 0.24
+
+    var body: some View {
+        let r = min(max(solidRatio, 0), 0.55)
+        let span = 1.0 - r
+        LinearGradient(
+            stops: [
+                .init(color: color.opacity(1.00), location: 0.00),
+                .init(color: color.opacity(0.98), location: r),
+                .init(color: color.opacity(0.84), location: r + span * 0.22),
+                .init(color: color.opacity(0.56), location: r + span * 0.45),
+                .init(color: color.opacity(0.26), location: r + span * 0.68),
+                .init(color: color.opacity(0.07), location: r + span * 0.86),
+                .init(color: color.opacity(0.00), location: 1.00)
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: height)
+        .allowsHitTesting(false)
+    }
+}
+
 /// Standard scrolling page: title row, then sections spaced by `PharosSpacing.section`,
-/// on the shared window background.
+/// on the shared window background with a soft top-edge scroll fade.
 struct PharosPage<Header: View, Content: View>: View {
     var maxWidth: CGFloat = .infinity
     @ViewBuilder var header: Header
@@ -290,10 +318,15 @@ struct PharosPage<Header: View, Content: View>: View {
                 header.padding(.horizontal, PharosSpacing.xs)
                 content
             }
-            .padding(PharosSpacing.page)
+            .padding(.horizontal, PharosSpacing.page)
+            .padding(.top, 38)
+            .padding(.bottom, PharosSpacing.page + 10)
             .frame(maxWidth: maxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .pharosSlimScroller()
+        }
+        .overlay(alignment: .top) {
+            PharosTopEdgeFade(color: PharosColor.backgroundTop, height: 44, solidRatio: 0.24)
         }
         .background(Color.clear)
     }

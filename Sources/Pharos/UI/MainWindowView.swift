@@ -69,6 +69,7 @@ struct MainWindowView: View {
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
                         )
+                        .padding(.vertical, 10)
                         .padding(.trailing, 14) // 14pt 导航与中间区隔离带
 
                     // 2. Detail Canvas (Fluid Flex) with non-intrusive bottom-center floating morphing pill
@@ -79,6 +80,7 @@ struct MainWindowView: View {
                                 selection: $selection,
                                 dismissedUpdateVersion: $dismissedUpdateVersion
                             )
+                            .padding(.bottom, 10)
                         }
                         .overlay(alignment: .topTrailing) {
                             if isWideScreen && !showInspector {
@@ -96,7 +98,8 @@ struct MainWindowView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help(l10n.toggleInspector)
-                                .padding(14)
+                                .padding(.top, 24)
+                                .padding(.trailing, 14)
                                 .transition(.opacity)
                             }
                         }
@@ -108,6 +111,7 @@ struct MainWindowView: View {
                                 showInspector = false
                             }
                         }
+                        .padding(.vertical, 10)
                         .padding(.leading, 16) // 16pt 中间与右卡片安全区 (Center-to-Right Safe Gutter)
                         .transition(.opacity)
                     }
@@ -143,7 +147,7 @@ struct MainWindowView: View {
                         }
                     )
                     .padding(.leading, 250)
-                    .padding(.top, 4)
+                    .padding(.top, 14)
                     .transition(
                         .asymmetric(
                             insertion: .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity),
@@ -154,7 +158,7 @@ struct MainWindowView: View {
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.84), value: showNotificationCenter)
-            .padding(10)
+            .padding(.horizontal, 10)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .background(PharosColor.windowGradient)
@@ -206,7 +210,7 @@ struct MainWindowView: View {
             }
             .overlay(alignment: .top) {
                 TunableFrostedHeader(transparency: trafficLightGlassTransparency)
-                    .frame(height: 40)
+                    .frame(height: 52)
                     .allowsHitTesting(false)
             }
             .overlay(alignment: .topTrailing) {
@@ -465,7 +469,7 @@ struct MainWindowView: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.top, 38)
+        .padding(.top, 44)
         .padding(.bottom, 12)
     }
 
@@ -782,16 +786,11 @@ private struct TunableFrostedHeader: View {
     var transparency: Double
 
     var body: some View {
-        let strength = min(1.0, max(0.0, 1.0 - transparency * 0.35))
-        LinearGradient(
-            stops: [
-                .init(color: PharosColor.surface.opacity(0.96 * strength), location: 0.0),
-                .init(color: PharosColor.surface.opacity(0.82 * strength), location: 0.65),
-                .init(color: PharosColor.surface.opacity(0.35 * strength), location: 0.85),
-                .init(color: PharosColor.surface.opacity(0.0), location: 1.0)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
+        let solidRatio = min(0.48, max(0.20, 0.44 - transparency * 0.16))
+        PharosTopEdgeFade(
+            color: PharosColor.surface,
+            height: 52,
+            solidRatio: solidRatio
         )
     }
 }

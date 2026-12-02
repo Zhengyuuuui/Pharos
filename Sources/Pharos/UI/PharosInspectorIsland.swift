@@ -21,8 +21,12 @@ struct PharosInspectorIsland: View {
                 VStack(spacing: 8) {
                     inspectorBody
                 }
+                .padding(.top, 6)
                 .padding(.bottom, 14) // Safe bottom buffer
                 .pharosHiddenScroller()
+            }
+            .overlay(alignment: .top) {
+                PharosTopEdgeFade(color: PharosColor.backgroundTop, height: 22, solidRatio: 0.12)
             }
         }
         .frame(width: 260)
