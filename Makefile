@@ -57,6 +57,7 @@ app: build assets
 	strip -u -r $(DIST)/Contents/MacOS/pharos-battd
 	cp Resources/Info.plist $(DIST)/Contents/Info.plist
 	cp Resources/Pharos.icns $(DIST)/Contents/Resources/Pharos.icns
+	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png $(DIST)/Contents/Resources/
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns $(DIST)/Contents/Resources/PharosDark.icns; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car $(DIST)/Contents/Resources/Assets.car; fi
 	codesign --force --sign - $(DIST)
@@ -94,6 +95,7 @@ demo-app: build assets
 	    Resources/Info.plist > "$(DEMO_DIST)/Contents/Info.plist"
 	cp Resources/Pharos.icns "$(DEMO_DIST)/Contents/Resources/Pharos.icns"
 	cp Resources/Pharos.icns "$(DEMO_DIST)/Contents/Resources/Pharos Demo.icns"
+	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png "$(DEMO_DIST)/Contents/Resources/"
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns "$(DEMO_DIST)/Contents/Resources/PharosDark.icns"; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car "$(DEMO_DIST)/Contents/Resources/Assets.car"; fi
 	codesign --force --sign - "$(DEMO_DIST)"

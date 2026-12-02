@@ -70,6 +70,11 @@ enum PharosColor {
     static let amber = Color(red: 0.96, green: 0.62, blue: 0.12)
     static let error = Color.red
 
+    static let favoritePreviewGlow = dynamic(
+        light: 0.885, dark: 0.245,
+        lightContrast: 0.825, darkContrast: 0.285
+    )
+
     /// Translucent frosted-gray glass folder shell tokens (Running Projects stacked folders).
     static let folderBackTop = dynamic(
         light: 0.73, dark: 0.155,
