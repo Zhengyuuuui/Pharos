@@ -79,6 +79,10 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             evaluate()
         }
     }
+    @Published var watchdog: WatchdogRuleConfig {
+        didSet { saveWatchdogConfig() }
+    }
+    @Published private(set) var autoKillAuditLog: [AutoKillAuditEntry] = []
 
     var memoryThresholdPercent: Int {
         get { Int((memoryThreshold * 100).rounded()) }
@@ -125,6 +129,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         static let diskThreshold = "notifyDiskThreshold"
         static let migratedV2 = "pharos.notificationsMigratedV2"
         static let history = "pharos.notificationHistoryV1"
+        static let watchdog = "pharos.watchdogConfigV1"
+        static let watchdogAudit = "pharos.watchdogAuditLogV1"
     }
 
     private var state = AlertState()
@@ -187,11 +193,22 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         bloatThresholdMB = initialBloatThresholdMB
         diskThreshold = initialDiskThreshold
 
+        if let wData = d.data(forKey: Keys.watchdog),
+           let decodedWatchdog = try? JSONDecoder().decode(WatchdogRuleConfig.self, from: wData) {
+            watchdog = decodedWatchdog
+        } else {
+            watchdog = WatchdogRuleConfig()
+        }
+
         super.init()
 
         if let data = d.data(forKey: Keys.history),
            let decoded = try? JSONDecoder().decode(NotificationHistory.self, from: data) {
             history = decoded
+        }
+        if let aData = d.data(forKey: Keys.watchdogAudit),
+           let decodedAudit = try? JSONDecoder().decode([AutoKillAuditEntry].self, from: aData) {
+            autoKillAuditLog = Array(decodedAudit.prefix(30))
         }
 
         if !isMigrated {
@@ -233,7 +250,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     }
 
     var anyEnabled: Bool {
-        memory || disk || favoriteExit || thermal || bloat || appUpdate
+        memory || disk || favoriteExit || thermal || bloat || appUpdate || watchdog.alertOnMemory || watchdog.alertOnCPU || watchdog.autoKillEnabled
     }
 
     func start(observing store: ProjectStore) {
@@ -247,9 +264,25 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             return
         }
 
+        registerNotificationCategories()
         UNUserNotificationCenter.current().delegate = self
         requestIfNeeded()
         refreshAuthorization()
+    }
+
+    private func registerNotificationCategories() {
+        let killAction = UNNotificationAction(
+            identifier: "TERMINATE_PID",
+            title: L10n.shared.watchdogActionKillNow,
+            options: [.destructive]
+        )
+        let overloadCategory = UNNotificationCategory(
+            identifier: "PROCESS_OVERLOAD",
+            actions: [killAction],
+            intentIdentifiers: [],
+            options: []
+        )
+        UNUserNotificationCenter.current().setNotificationCategories([overloadCategory])
     }
 
     // MARK: - UNUserNotificationCenterDelegate (Foreground Popups & Direct Click)
@@ -269,8 +302,15 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let identifier = response.notification.request.identifier
+        let actionID = response.actionIdentifier
+        let pidVal = response.notification.request.content.userInfo["pid"] as? Int
         Task { @MainActor in
-            Notifier.shared.handleNotificationClick(identifier: identifier)
+            if actionID == "TERMINATE_PID", let pidVal, pidVal > 1 {
+                Notifier.shared.store?.terminateCulprit(pid: Int32(pidVal))
+                Notifier.shared.markMatchingHistoryRead(prefix: identifier)
+            } else {
+                Notifier.shared.handleNotificationClick(identifier: identifier)
+            }
         }
         completionHandler()
     }
@@ -284,6 +324,10 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         } else if identifier.hasPrefix("bloat") {
             WindowRouter.shared.request = .systemMemory
             dismissInAppAlert(id: "bloat")
+        } else if identifier.hasPrefix("proc-overload:") || identifier.hasPrefix("autokill:") {
+            WindowRouter.shared.request = .systemMemory
+            dismissInAppAlert(id: "process-overload")
+            markMatchingHistoryRead(prefix: identifier)
         } else if identifier.hasPrefix("disk") {
             WindowRouter.shared.request = .diskCleanup
             dismissInAppAlert(id: "disk")
@@ -406,6 +450,41 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             }
         } else {
             dismissedInAppAlertIDs.remove("memory")
+        }
+
+        // 2.5 Single-Process Memory / CPU Overload (noise-reduced: ignore short tools / single-core cool tasks)
+        let alertMemLimitBytes = UInt64(watchdog.alertMemoryGB) * 1024 * 1024 * 1024
+        if let hotProc = store.cpuDiagnosis?.processes.first(where: { proc in
+            let memHit = watchdog.alertOnMemory && proc.memoryBytes >= alertMemLimitBytes
+            let cpuHit = watchdog.alertOnCPU
+                && proc.elapsedTimeSeconds >= ProcessWatchdog.minCPUAlertUptimeSeconds
+                && (proc.cpuPercent >= Double(watchdog.alertCPUPercent)
+                    || (proc.cpuPercent >= 95.0 && (proc.isOrphan || (chipPeak ?? 0) >= 75.0)))
+            return memHit || cpuHit
+        }) {
+            let id = "process-overload"
+            if !dismissedInAppAlertIDs.contains(id) {
+                let reason: WatchdogTriggerReason = {
+                    let memHit = watchdog.alertOnMemory && hotProc.memoryBytes >= alertMemLimitBytes
+                    let cpuHit = watchdog.alertOnCPU && hotProc.cpuPercent >= 95.0
+                    return (memHit && cpuHit) ? .both : (memHit ? .memory : .cpu)
+                }()
+                current.append(ActiveAlertBanner(
+                    id: id,
+                    icon: reason == .cpu ? "cpu.fill" : "memorychip.fill",
+                    title: l10n.watchdogOverloadTitle(name: hotProc.name, pid: hotProc.pid),
+                    subtitle: l10n.watchdogOverloadBody(
+                        reason: reason,
+                        memory: ByteFormat.short(hotProc.memoryBytes),
+                        cpuPercent: Int(hotProc.cpuPercent.rounded()),
+                        command: hotProc.fullCommand
+                    ),
+                    level: hotProc.memoryBytes >= alertMemLimitBytes ? .critical : .warning,
+                    targetItem: .systemMemory
+                ))
+            }
+        } else {
+            dismissedInAppAlertIDs.remove("process-overload")
         }
 
         // 3. Daemon Bloat (user-configured MB threshold)
@@ -632,6 +711,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         id: String,
         title: String,
         body: String,
+        categoryIdentifier: String? = nil,
+        userInfo: [AnyHashable: Any] = [:],
         completion: (@Sendable (Error?) -> Void)? = nil
     ) {
         guard Bundle.main.bundleIdentifier != nil, Bundle.main.bundleURL.pathExtension == "app" else {
@@ -641,6 +722,12 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         content.title = title
         content.body = body
         content.sound = .default
+        if let categoryIdentifier {
+            content.categoryIdentifier = categoryIdentifier
+        }
+        if !userInfo.isEmpty {
+            content.userInfo = userInfo
+        }
         if #available(macOS 12.0, *) {
             content.interruptionLevel = .timeSensitive
         }
@@ -715,6 +802,80 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         }
         guard !denied else { return }
         sendSystemNotification(id: "thermal:clamshell-abort", title: l10n.clamshellAbortBannerTitle, body: body)
+    }
+
+    public func notifyProcessOverload(_ alert: ProcessOverloadAlert) {
+        let l10n = L10n.shared
+        let title = l10n.watchdogOverloadTitle(name: alert.name, pid: alert.pid)
+        let body = l10n.watchdogOverloadBody(
+            reason: alert.reason,
+            memory: ByteFormat.short(alert.memoryBytes),
+            cpuPercent: Int(alert.cpuPercent.rounded()),
+            command: alert.fullCommand
+        )
+        let key = "proc-overload:\(alert.pid):\(alert.reason.rawValue)"
+        let cooldown: TimeInterval = alert.reason == .cpu ? 600 : 45
+        if history.record(NotificationRecord(
+            dedupeKey: key,
+            title: title,
+            subtitle: body,
+            icon: alert.reason == .cpu ? "cpu.fill" : "memorychip.fill",
+            isCritical: true,
+            targetKey: "systemMemory"
+        ), cooldown: cooldown) {
+            saveHistory()
+        }
+        let enabled: Bool = {
+            switch alert.reason {
+            case .memory: return watchdog.alertOnMemory
+            case .cpu: return watchdog.alertOnCPU
+            case .both: return watchdog.alertOnMemory || watchdog.alertOnCPU
+            }
+        }()
+        guard enabled, !denied else { return }
+        registerNotificationCategories()
+        sendSystemNotification(
+            id: key,
+            title: title,
+            body: body,
+            categoryIdentifier: "PROCESS_OVERLOAD",
+            userInfo: ["pid": Int(alert.pid)]
+        )
+    }
+
+    public func recordAutoKill(_ entry: AutoKillAuditEntry) {
+        autoKillAuditLog.insert(entry, at: 0)
+        if autoKillAuditLog.count > 30 {
+            autoKillAuditLog = Array(autoKillAuditLog.prefix(30))
+        }
+        saveWatchdogAuditLog()
+
+        let l10n = L10n.shared
+        let title = l10n.watchdogAutoKillTitle(name: entry.name, pid: entry.pid)
+        let body = l10n.watchdogAutoKillBody(
+            reason: entry.reason,
+            memory: ByteFormat.short(entry.memoryBytes),
+            cpuPercent: Int(entry.cpuPercent.rounded()),
+            forceKilled: entry.forceKilled
+        )
+        let key = "autokill:\(entry.pid):\(entry.reason.rawValue)"
+        if history.record(NotificationRecord(
+            dedupeKey: key,
+            title: title,
+            subtitle: body,
+            icon: "shield.checkmark.fill",
+            isCritical: true,
+            targetKey: "systemMemory"
+        ), cooldown: 5) {
+            saveHistory()
+        }
+        guard !denied else { return }
+        sendSystemNotification(id: key, title: title, body: body)
+    }
+
+    public func clearAutoKillAuditLog() {
+        autoKillAuditLog.removeAll()
+        saveWatchdogAuditLog()
     }
 
     public func dismissDemoToast(markRead: Bool = false) {
@@ -798,6 +959,16 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
     private func saveHistory() {
         if let data = try? JSONEncoder().encode(history) {
             UserDefaults.standard.set(data, forKey: Keys.history)
+        }
+    }
+    private func saveWatchdogConfig() {
+        if let data = try? JSONEncoder().encode(watchdog) {
+            UserDefaults.standard.set(data, forKey: Keys.watchdog)
+        }
+    }
+    private func saveWatchdogAuditLog() {
+        if let data = try? JSONEncoder().encode(autoKillAuditLog) {
+            UserDefaults.standard.set(data, forKey: Keys.watchdogAudit)
         }
     }
 }

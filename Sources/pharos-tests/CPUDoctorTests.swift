@@ -171,6 +171,33 @@ func testCPUDoctorMachTimebaseAndShellOrphanChain() {
     let interactivePython = ProcessSnapshot(pid: 8002, ppid: 8001, name: "Python", memoryBytes: 10 * 1024 * 1024, ports: [], cpuPercent: 55.0)
     let liveReport = CPUDoctor.diagnose(processes: [ideApp, liveShell, interactivePython], chipTemperature: 55.0)
     expectEq(liveReport.isNominal, true, "interactive shell under live IDE app not flagged as orphan")
+
+    // 4. Unified CPU + Memory diagnostics: catches 119G memory hog even at moderate 30% CPU,
+    // and combined 99% CPU + 20G overload as `.combinedOverload`.
+    let memHog = ProcessSnapshot(
+        pid: 9001,
+        ppid: 9000,
+        name: "Python",
+        executablePath: "/opt/homebrew/Cellar/python@3.13/Resources/Python.app/Contents/MacOS/Python",
+        arguments: ["Python", "-"],
+        memoryBytes: 120 * 1024 * 1024 * 1024,
+        ports: [],
+        cpuPercent: 30.0
+    )
+    let combo = ProcessSnapshot(
+        pid: 9002,
+        ppid: 9000,
+        name: "node",
+        arguments: ["node", "worker.js"],
+        memoryBytes: 20 * 1024 * 1024 * 1024,
+        ports: [],
+        cpuPercent: 98.0
+    )
+    let memReport = CPUDoctor.diagnose(processes: [memHog, combo], chipTemperature: 60.0)
+    expectEq(memReport.processes.count, 2, "unified report detects both memoryHog and combinedOverload")
+    expectEq(memReport.processes.first?.pid, 9001, "120G memory hog ranks first")
+    expectEq(memReport.processes.first?.category, .memoryHog, "120G moderate-CPU task classified as memoryHog")
+    expectEq(memReport.processes.last?.category, .combinedOverload, "98% CPU + 20G RAM classified as combinedOverload")
 }
 
 func testCPUDoctorDurationFormatting() {

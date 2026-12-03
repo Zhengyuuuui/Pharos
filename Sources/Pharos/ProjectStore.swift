@@ -45,6 +45,7 @@ final class ProjectStore: ObservableObject {
     var hasViewers: Bool { viewers > 0 }
     private var lastProcesses: [ProcessSnapshot] = []
     private var lastProcessScanDate: Date = .distantPast
+    private var watchdog = ProcessWatchdog()
     /// Projects that survived SIGTERM; UI offers a force kill for these.
     @Published private(set) var stubborn: Set<String> = []
     /// Projects with a signal in flight; rows show "Stopping…" until the processes are gone.
@@ -147,10 +148,23 @@ final class ProjectStore: ObservableObject {
 
     private func scheduleTimer() {
         timer?.invalidate()
-        let interval = viewers > 0 ? TimeInterval(refreshSeconds) : backgroundSeconds
+        let interval: TimeInterval
+        if viewers > 0 {
+            interval = TimeInterval(refreshSeconds)
+        } else if Notifier.shared.watchdog.autoKillEnabled
+                    || (state.system?.usedFraction ?? 0) >= 0.75
+                    || (state.system?.pressure ?? .normal) != .normal {
+            interval = 10
+        } else {
+            interval = backgroundSeconds
+        }
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh() }
         }
+    }
+
+    func refreshWatchdogSchedule() {
+        scheduleTimer()
     }
 
     func refresh() async {
@@ -215,11 +229,15 @@ final class ProjectStore: ObservableObject {
             processes: all,
             battery: BatteryStore.shared.reading
         )
+        let wdConfig = Notifier.shared.watchdog
+        let diagMemThresholdBytes = UInt64(min(8, wdConfig.alertMemoryGB)) * 1024 * 1024 * 1024
         let cpuDiag = CPUDoctor.diagnose(
             processes: all,
             chipTemperature: state.thermals?.peakChipTemperature,
+            memoryThresholdBytes: diagMemThresholdBytes,
             now: scanDate
         )
+        evaluateWatchdog(all: all, config: wdConfig, now: scanDate)
         let now = Date()
         internalHistory.append(MemorySample(
             date: now,
@@ -258,6 +276,62 @@ final class ProjectStore: ObservableObject {
         ChromeStore.shared.clearStubborn(keeping: Set(chrome.map(\.id)))
         if viewers == 0 {
             malloc_zone_pressure_relief(nil, 0)
+        }
+        if viewers == 0 {
+            scheduleTimer()
+        }
+    }
+
+    private func evaluateWatchdog(all: [ProcessSnapshot], config: WatchdogRuleConfig, now: Date) {
+        var cpuMap: [Int32: Double] = [:]
+        cpuMap.reserveCapacity(all.count)
+        for p in all {
+            if let pct = p.cpuPercent ?? CPURateTracker.shared.cachedCpuPercent(for: p.pid) {
+                cpuMap[p.pid] = pct
+            }
+        }
+        let favDirs = Set(WorkspaceStore.shared.favorites.map(\.directory))
+        let result = watchdog.evaluate(
+            processes: all,
+            cpuPercentByPID: cpuMap,
+            config: config,
+            chipTemperature: state.thermals?.peakChipTemperature,
+            now: now,
+            favoriteDirectories: favDirs,
+            terminatingPIDs: terminatingPIDs
+        )
+        for alert in result.alerts {
+            Notifier.shared.notifyProcessOverload(alert)
+        }
+        for target in result.killTargets {
+            autoTerminateCulprit(target)
+        }
+    }
+
+    private func autoTerminateCulprit(_ target: WatchdogKillTarget) {
+        let me = getpid()
+        guard target.pid > 1 && target.pid != me && !terminatingPIDs.contains(target.pid) else { return }
+        terminatingPIDs.insert(target.pid)
+        ProcessControl.send(.terminate, to: [target.pid])
+        Task { [weak self] in
+            let exited = await ProcessControl.waitForExit([target.pid], timeout: 3.0)
+            if !exited {
+                ProcessControl.send(.kill, to: [target.pid])
+                _ = await ProcessControl.waitForExit([target.pid], timeout: 1.0)
+            }
+            guard let self else { return }
+            self.terminatingPIDs.remove(target.pid)
+            Notifier.shared.recordAutoKill(AutoKillAuditEntry(
+                pid: target.pid,
+                name: target.name,
+                cpuPercent: target.cpuPercent,
+                memoryBytes: target.memoryBytes,
+                reason: target.reason,
+                fullCommand: target.fullCommand,
+                workingDirectory: target.workingDirectory,
+                forceKilled: !exited
+            ))
+            await self.refresh()
         }
     }
 
@@ -340,9 +414,12 @@ final class ProjectStore: ObservableObject {
                 )
                 // Pass `lastProcessScanDate` so thermal-only refreshes re-evaluate chip
                 // temperature thresholds without decaying or pruning `CPURateTracker`.
+                let wdConfig = Notifier.shared.watchdog
+                let diagMemThresholdBytes = UInt64(min(8, wdConfig.alertMemoryGB)) * 1024 * 1024 * 1024
                 next.cpuDiagnosis = CPUDoctor.diagnose(
                     processes: lastProcesses,
                     chipTemperature: snap.peakChipTemperature,
+                    memoryThresholdBytes: diagMemThresholdBytes,
                     now: lastProcessScanDate
                 )
             }

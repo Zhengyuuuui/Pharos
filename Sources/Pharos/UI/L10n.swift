@@ -822,14 +822,14 @@ final class L10n: ObservableObject {
     var thermalSuggestionsTitle: String { en ? "Recommended Cooling Actions" : "对症散热治理建议" }
     var terminateCulpritProcess: String { en ? "Terminate" : "结束进程" }
     var terminateProcess: String { en ? "Terminate" : "结束进程" }
-    var cpuDiagnosticsTitle: String { en ? "CPU Heat & Load Diagnostics" : "CPU 异常与发热排查" }
+    var cpuDiagnosticsTitle: String { en ? "CPU & Memory Anomaly Diagnostics" : "CPU 与内存异常排查" }
     var cpuDiagnosticsDesc: String {
-        en ? "Real-time analysis of heavy CPU processes and orphaned background tasks causing thermal rise."
-           : "实时识别吃满 CPU 算力或脱离终端的孤儿脚本，闭环定位并治理芯片发热。"
+        en ? "Real-time detection of runaway CPU loads, memory-bloated processes, and orphaned background scripts."
+           : "实时识别高 CPU 算力、单进程内存暴涨及脱离终端的孤儿脚本，支持一键或自动熔断。"
     }
     var cpuLoadNormal: String {
-        en ? "CPU load is nominal with no abnormal background tasks."
-           : "CPU 运行平稳，无异常高耗后台任务"
+        en ? "CPU and per-process memory are nominal with no runaway tasks."
+           : "CPU 与单进程内存均运行平稳，无异常高耗后台任务"
     }
     var cpuPrimaryHeatCulprit: String {
         en ? "Sustained high CPU usage; primary source of thermal rise."
@@ -842,6 +842,8 @@ final class L10n: ObservableObject {
         case .highWorkload: return en ? "High Load" : "高负载"
         case .compiler: return en ? "Build Tool" : "编译构建"
         case .thermalInducement: return en ? "Heat Driver" : "加剧积热"
+        case .memoryHog: return en ? "Memory Bloat" : "内存暴涨"
+        case .combinedOverload: return en ? "CPU + Mem Overload" : "CPU + 内存双高"
         }
     }
     func cpuCulpritExplanation(_ category: CPUCulpritCategory) -> String {
@@ -857,13 +859,111 @@ final class L10n: ObservableObject {
         case .thermalInducement:
             return en ? "Machine is under high thermal load; this process contributes notably to heat accumulation."
                       : "机身处于高热状态，该进程高算力消耗加剧机身积热"
+        case .memoryHog:
+            return en ? "Single process physical memory footprint spiked abnormally, squeezing system RAM and Swap."
+                      : "单进程物理内存占用异常暴涨，持续挤压系统内存与 Swap"
+        case .combinedOverload:
+            return en ? "Simultaneously saturating both CPU and physical memory; high risk of Swap exhaustion and thermal spike."
+                      : "同时占用高 CPU 与巨额物理内存，极易引发芯片升温与系统 Swap 卡死"
         }
     }
     var terminating: String { en ? "Terminating…" : "正在结束…" }
     var workingDir: String { en ? "Working Dir" : "工作目录" }
     func cpuAbnormalProcessCount(_ count: Int) -> String {
-        en ? "\(count) background tasks causing thermal rise"
-           : "检测到 \(count) 个后台任务正持续发热"
+        en ? "\(count) runaway CPU or memory processes detected"
+           : "检测到 \(count) 个异常高耗 CPU 或内存进程"
+    }
+
+    // MARK: - Process Watchdog & Auto-Kill Guard
+    var watchdogSettingsTitle: String { en ? "Runaway Process Guard & Auto-Kill" : "异常进程监控与自动熔断" }
+    var watchdogMasterToggle: String { en ? "Auto-Kill Runaway Processes" : "自动结束失控高耗进程" }
+    var watchdogMasterCaption: String {
+        en ? "Automatically terminates non-protected processes exceeding sustained CPU or memory limits (SIGTERM → 3s → SIGKILL)"
+           : "当非保护进程持续超出内存或 CPU 红线时自动结束（先 SIGTERM 宽限 3 秒，仍存活再 SIGKILL）"
+    }
+    var watchdogScopeTitle: String { en ? "Auto-Kill Target Scope" : "自动熔断作用范围" }
+    var watchdogScopeScriptsOnly: String { en ? "Scripts & CLI Only (Safe)" : "仅无端口脚本 / CLI（推荐）" }
+    var watchdogScopeUnprotected: String { en ? "All Non-Protected User Apps" : "所有非保护用户进程" }
+    var watchdogScopeCaption: String {
+        en ? "System processes, Pharos, IDEs, browsers, databases, and favorite listening servers are always protected."
+           : "系统核心进程、Pharos 自身、IDE、浏览器、数据库及已收藏的监听服务始终受保护不会被误杀。"
+    }
+    var watchdogMemoryKillTitle: String { en ? "Memory Auto-Kill Limit" : "单进程内存熔断上限" }
+    func watchdogMemoryKillCaption(_ gb: Int) -> String {
+        en ? "Trigger auto-kill when footprint reaches ≥ \(gb) GB" : "单进程物理内存占用达 ≥ \(gb) GB 时计入熔断"
+    }
+    var watchdogCPUKillTitle: String { en ? "CPU Auto-Kill Limit" : "单进程 CPU 熔断上限" }
+    func watchdogCPUKillCaption(_ pct: Int) -> String {
+        en ? "Trigger auto-kill when CPU stays ≥ \(pct)%" : "单进程 CPU 占用持续达 ≥ \(pct)% 时计入熔断"
+    }
+    var watchdogSustainedTitle: String { en ? "Confirmation Polls" : "连续确认次数" }
+    func watchdogSustainedCaption(_ ticks: Int) -> String {
+        en ? "Require \(ticks) consecutive polls before auto-killing (avoids transient spikes)"
+           : "需连续 \(ticks) 次扫描均超标才触发熔断，避免瞬间峰值误杀"
+    }
+    var watchdogProcessMemAlertTitle: String { en ? "Single-Process Memory Alerts" : "单进程内存阶梯告警" }
+    func watchdogProcessMemAlertCaption(_ gb: Int) -> String {
+        en ? "Notify with one-click Kill every +\(gb) GB step"
+           : "单进程每增长 \(gb) GB 立即点名通知（附带快捷结束按钮）"
+    }
+    var watchdogProcessCPUAlertTitle: String { en ? "Sustained High CPU Alerts" : "单进程持续高 CPU 告警" }
+    func watchdogProcessCPUAlertCaption(_ pct: Int) -> String {
+        en ? "Notify only after running ≥ 2m & sustained 60s at ≥ \(pct)% (or ≥ 95% if hot/orphan; ignores compilers & grep)"
+           : "仅当运行满 2 分钟且持续 60s 达 ≥ \(pct)%（或高热/孤儿 ≥ 95%）时提醒，自动静默编译器与 grep"
+    }
+    var watchdogResetDefaults: String { en ? "Restore Watchdog Defaults" : "恢复熔断默认规则" }
+    var watchdogActionKillNow: String { en ? "Terminate Process" : "立即结束进程" }
+    var watchdogGuardOnTag: String { en ? "Auto-Kill Active" : "自动熔断已开启" }
+    var watchdogGuardOffTag: String { en ? "Alert Only" : "仅告警提示" }
+    func watchdogGuardRuleSummary(_ config: WatchdogRuleConfig) -> String {
+        if !config.autoKillEnabled {
+            var alertParts: [String] = []
+            if config.alertOnMemory { alertParts.append("≥ \(config.alertMemoryGB) GB") }
+            if config.alertOnCPU { alertParts.append("≥ \(config.alertCPUPercent)% CPU (2m+)") }
+            let joined = alertParts.isEmpty ? (en ? "Alerts off" : "告警已关闭") : alertParts.joined(separator: " / ")
+            return en ? "Alert mode · \(joined)" : "当前为告警模式（\(joined)）"
+        }
+        var parts: [String] = []
+        if config.autoKillOnMemory { parts.append("≥ \(config.memoryTriggerGB) GB") }
+        if config.autoKillOnCPU { parts.append("≥ \(config.cpuTriggerPercent)% CPU") }
+        let cond = parts.isEmpty ? "—" : parts.joined(separator: en ? " or " : " 或 ")
+        let scopeName = config.scope == .scriptsOnly
+            ? (en ? "Scripts" : "无端口脚本")
+            : (en ? "User Processes" : "非保护进程")
+        return en ? "\(scopeName) · \(cond) × \(config.sustainedTicksRequired)"
+                  : "\(scopeName) · \(cond) 连续 \(config.sustainedTicksRequired) 次"
+    }
+    var watchdogConfigureRules: String { en ? "Configure Rules…" : "规则设置…" }
+    var watchdogRecentAutoKills: String { en ? "Recent Auto-Kills" : "最近自动熔断记录" }
+    var watchdogClearAuditLog: String { en ? "Clear Log" : "清空记录" }
+    func watchdogOverloadTitle(name: String, pid: Int32) -> String {
+        en ? "Runaway Process: \(name) (PID \(pid))" : "单进程失控告警：\(name) (PID \(pid))"
+    }
+    func watchdogOverloadBody(reason: WatchdogTriggerReason, memory: String, cpuPercent: Int, command: String) -> String {
+        let shortCmd = command.count > 72 ? String(command.prefix(72)) + "…" : command
+        switch reason {
+        case .memory:
+            return en ? "Footprint hit \(memory) (\(cpuPercent)% CPU). Cmd: \(shortCmd)"
+                      : "物理内存占用已达 \(memory)（CPU \(cpuPercent)%）。命令：\(shortCmd)"
+        case .cpu:
+            return en ? "Sustained \(cpuPercent)% CPU (\(memory) RAM). Cmd: \(shortCmd)"
+                      : "持续占用 \(cpuPercent)% CPU（内存 \(memory)）。命令：\(shortCmd)"
+        case .both:
+            return en ? "Footprint \(memory) & \(cpuPercent)% CPU. Cmd: \(shortCmd)"
+                      : "同时飙升至 \(memory) 内存与 \(cpuPercent)% CPU。命令：\(shortCmd)"
+        }
+    }
+    func watchdogAutoKillTitle(name: String, pid: Int32) -> String {
+        en ? "Auto-Killed Runaway Process: \(name) (PID \(pid))" : "已自动熔断失控进程：\(name) (PID \(pid))"
+    }
+    func watchdogAutoKillBody(reason: WatchdogTriggerReason, memory: String, cpuPercent: Int, forceKilled: Bool) -> String {
+        let method = forceKilled ? (en ? "SIGKILL after grace period" : "宽限超时后强制 SIGKILL") : "SIGTERM"
+        let detail = en ? "\(memory) RAM · \(cpuPercent)% CPU (\(method))" : "峰值内存 \(memory) · CPU \(cpuPercent)%（\(method)）"
+        switch reason {
+        case .memory: return en ? "Memory limit breached · \(detail)" : "触发内存熔断上限 · \(detail)"
+        case .cpu: return en ? "CPU limit breached · \(detail)" : "触发 CPU 熔断上限 · \(detail)"
+        case .both: return en ? "CPU & memory limits breached · \(detail)" : "触发 CPU 与内存双熔断 · \(detail)"
+        }
     }
     var rampUpFansAction: String { en ? "Ramp Up Fans" : "一键提速风扇" }
     var openEnergyModeAction: String { en ? "Energy Settings…" : "能耗模式设置…" }
