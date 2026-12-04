@@ -229,10 +229,15 @@ private struct FavoriteLauncherFolder: View {
         let lightArtwork = colorScheme == .light ? Self.lightArtwork : nil
         Group {
             if let artwork = lightArtwork ?? Self.artwork {
-                if lightArtwork != nil && !reduceTransparency {
-                    FavoriteFolderGlass(artwork: artwork, isPreview: isPreview)
-                } else {
-                    Image(nsImage: artwork).resizable().interpolation(.high).scaledToFit()
+                Group {
+                    if lightArtwork != nil && !reduceTransparency {
+                        FavoriteFolderGlass(artwork: artwork, isPreview: isPreview)
+                    } else {
+                        Image(nsImage: artwork).resizable().interpolation(.high).scaledToFit()
+                    }
+                }
+                .overlay {
+                    FavoriteFolderStampOverlay(isPreview: isPreview)
                 }
             } else {
                 Image(systemName: "folder.fill").resizable().scaledToFit()
