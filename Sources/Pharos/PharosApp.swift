@@ -258,49 +258,12 @@ final class WindowRouter: ObservableObject {
 }
 
 
-@main
 struct PharosApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
         LegacyDefaults.migrate()
         NSApplication.shared.setActivationPolicy(.accessory)
-        if CommandLine.arguments.contains("--check") {
-            let all = CommandLine.arguments.contains("--all")
-            let procs = ProcessScanner.scan()
-            if let s = SystemMemory.read() {
-                print("system\tused \(ByteFormat.short(s.used)) / \(ByteFormat.short(s.total))\tapp \(ByteFormat.short(s.appMemory)) wired \(ByteFormat.short(s.wired)) compressed \(ByteFormat.short(s.compressed)) cached \(ByteFormat.short(s.cachedFiles))\tswap \(ByteFormat.short(s.swapUsed))\tpressure \(s.pressure)")
-            }
-            for a in AppGrouper.group(procs).prefix(5) {
-                print("app\t\(a.name)\t\(ByteFormat.short(a.memoryBytes))\t\(a.processCount) proc")
-            }
-            for v in DiskVolumes.read() {
-                print("disk\t\(v.name)\t\(v.kind)\tused \(ByteFormat.disk(v.used)) / \(ByteFormat.disk(v.total))\tavailable \(ByteFormat.disk(v.available))\t\(v.connection ?? "-")\t\(v.path)")
-            }
-            if let t = Thermals.read() {
-                for f in t.fans {
-                    print("fan\t\(f.index)\t\(f.actualRPM) rpm\t(\(f.minRPM)–\(f.maxRPM))\t\(f.mode.rawValue)")
-                }
-                let temps = SensorGroup.allCases.compactMap { g in t.groups[g].map { "\(g.rawValue) \($0)°C" } }
-                print("temps\t" + temps.joined(separator: "\t") + "\tthermalState \(ProcessInfo.processInfo.thermalState.rawValue)")
-            }
-            for p in ProjectGrouper.group(procs, includeSystem: all) {
-                let ports = p.ports.map { ":\($0.port)\($0.loopbackOnly ? "" : "*")" }.joined(separator: " ")
-                print("\(p.name)\t\(ports)\t\(ByteFormat.short(p.memoryBytes))\t\(p.processCount) proc\t\(p.directory ?? "-")")
-            }
-            let clis = PackageScanner.scanGlobalCliTools()
-            let caches = PackageScanner.scanCacheRepositories()
-            let totalCacheBytes = caches.reduce(0) { $0 + $1.fileSizeBytes }
-            print("packages\t\(clis.count) CLI tools\t\(caches.count) caches (\(ByteFormat.disk(totalCacheBytes)))")
-            let diagnosis = MemoryDoctor.diagnose(processes: procs)
-            if diagnosis.hasBloat {
-                print("bloat\treclaimable \(ByteFormat.short(diagnosis.reclaimableBytes))\t\(diagnosis.bloatedCount) daemons")
-                for item in diagnosis.bloatedItems {
-                    print("daemon\t\(item.daemon.primaryName)\t\(ByteFormat.short(item.memoryBytes))\t\(item.status.rawValue)\t\(item.processCount) proc")
-                }
-            }
-            exit(0)
-        }
     }
 
     var body: some Scene {

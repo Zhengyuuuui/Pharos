@@ -7,7 +7,7 @@ DMG_NAME = $(APP)-$(VERSION).dmg
 DMG_PATH = dist/$(DMG_NAME)
 DMG_STAGE = dist/dmg-stage
 
-.PHONY: build test app install clean icon assets dmg demo-app demo-install
+.PHONY: build test app install install-cli clean icon assets dmg demo-app demo-install
 
 build:
 	swift build -c release
@@ -57,6 +57,7 @@ app: build assets
 	strip -u -r $(DIST)/Contents/MacOS/pharos-battd
 	cp Resources/Info.plist $(DIST)/Contents/Info.plist
 	cp Resources/Pharos.icns $(DIST)/Contents/Resources/Pharos.icns
+	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png Sources/Pharos/Resources/FavoritesLauncherStamp.jpg $(DIST)/Contents/Resources/
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns $(DIST)/Contents/Resources/PharosDark.icns; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car $(DIST)/Contents/Resources/Assets.car; fi
 	codesign --force --sign - $(DIST)
@@ -78,7 +79,19 @@ install: app
 	sleep 0.5
 	rm -rf /Applications/$(APP).app
 	cp -R $(DIST) /Applications/
+	@$(MAKE) --no-print-directory install-cli
 	open /Applications/$(APP).app
+
+install-cli:
+	@if [ -w /opt/homebrew/bin ]; then \
+		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /opt/homebrew/bin/pharos && \
+		echo "CLI symlink installed: /opt/homebrew/bin/pharos"; \
+	elif [ -w /usr/local/bin ]; then \
+		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /usr/local/bin/pharos && \
+		echo "CLI symlink installed: /usr/local/bin/pharos"; \
+	else \
+		echo "Note: symlink /Applications/$(APP).app/Contents/MacOS/$(APP) into a PATH dir to run 'pharos' directly"; \
+	fi
 
 demo-app: build assets
 	rm -rf "$(DEMO_DIST)"
@@ -94,6 +107,7 @@ demo-app: build assets
 	    Resources/Info.plist > "$(DEMO_DIST)/Contents/Info.plist"
 	cp Resources/Pharos.icns "$(DEMO_DIST)/Contents/Resources/Pharos.icns"
 	cp Resources/Pharos.icns "$(DEMO_DIST)/Contents/Resources/Pharos Demo.icns"
+	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png Sources/Pharos/Resources/FavoritesLauncherStamp.jpg "$(DEMO_DIST)/Contents/Resources/"
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns "$(DEMO_DIST)/Contents/Resources/PharosDark.icns"; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car "$(DEMO_DIST)/Contents/Resources/Assets.car"; fi
 	codesign --force --sign - "$(DEMO_DIST)"

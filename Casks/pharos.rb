@@ -16,6 +16,7 @@ cask "pharos" do
   depends_on macos: :sonoma
 
   app "Pharos.app"
+  binary "#{appdir}/Pharos.app/Contents/MacOS/Pharos", target: "pharos"
 
   uninstall quit: "local.pharos"
 

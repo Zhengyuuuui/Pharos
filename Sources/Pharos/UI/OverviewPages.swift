@@ -95,7 +95,7 @@ struct PortsOverviewView: View {
         PharosPage {
             PharosPageHeader(title: l10n.portsOverview)
         } content: {
-            FavoritesTable(onSelect: onSelectFavorite)
+            FavoritesLauncherView(onSelect: onSelectFavorite)
 
             PharosSection(title: l10n.overview, systemImage: "gauge.with.dots.needle.33percent") {
                 LazyVGrid(columns: metricColumns, alignment: .leading, spacing: PharosSpacing.l) {
@@ -125,72 +125,15 @@ struct PortsOverviewView: View {
                 }
             } else {
                 PharosSection(title: l10n.portMap, systemImage: "point.3.connected.trianglepath.dotted") {
-                    VStack(alignment: .leading, spacing: PharosSpacing.m) {
-                        PortMapChart(projects: store.projects)
-                        HStack(spacing: PharosSpacing.m) {
-                            Label(l10n.localOnly, systemImage: "circle.fill")
-                            Label(l10n.allInterfaces, systemImage: "diamond.fill")
-                        }
-                        .font(PharosFont.caption)
-                        .foregroundStyle(PharosColor.textSecondary)
-                    }
+                    PortDistributionView(projects: store.projects, onSelectProject: onSelect)
                 }
 
-                HStack(alignment: .top, spacing: PharosSpacing.l) {
-                    PharosSection(title: l10n.memoryByProject, systemImage: "chart.bar") {
-                        ProjectMemoryBars(projects: store.projects)
-                    }
-                    PharosSection(title: l10n.devMemoryTrend, systemImage: "chart.xyaxis.line") {
-                        Text(l10n.lastHour)
-                            .font(PharosFont.caption)
-                            .foregroundStyle(PharosColor.textTertiary)
-                    } content: {
-                        if store.history.samples.count < 2 {
-                            CollectingHint()
-                        } else {
-                            DevTrendChart(history: store.history)
-                                .frame(height: max(160, CGFloat(store.projects.count) * 24))
-                        }
-                    }
-                }
+                ProjectMemoryTreemapView(projects: store.projects)
 
-                PharosSection(title: l10n.runningProjects, systemImage: "shippingbox") {
-                    portTable
-                }
-            }
-        }
-    }
-
-    private var portTable: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(store.projects.enumerated()), id: \.element.id) { index, p in
-                if index > 0 {
-                    PharosListDivider()
-                }
-                HStack(spacing: PharosSpacing.s) {
-                    Button { onSelect(p) } label: {
-                        Text(p.name)
-                            .font(PharosFont.rowLabel)
-                            .lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    .frame(width: 150, alignment: .leading)
-                    PortChips(ports: p.ports)
-                    Spacer(minLength: PharosSpacing.s)
-                    Text(p.startCommand)
-                        .font(PharosFont.technical)
-                        .foregroundStyle(PharosColor.textTertiary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 240, alignment: .trailing)
-                        .help(p.startCommand)
-                    Text(ByteFormat.short(p.memoryBytes))
-                        .font(PharosFont.captionDigits)
-                        .frame(width: 52, alignment: .trailing)
-                    PinButton(project: p)
-                    StopButton(project: p, compact: true)
-                }
-                .padding(.horizontal, PharosSpacing.xs)
-                .padding(.vertical, PharosSpacing.s)
+                RunningProjectsSlipsView(
+                    projects: store.projects,
+                    onSelect: onSelect
+                )
             }
         }
     }

@@ -12,6 +12,7 @@ struct MainWindowView: View {
     @ObservedObject private var updateStore = UpdateStore.shared
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var battery = BatteryStore.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("pharos.trafficLightGlassTransparency") private var trafficLightGlassTransparency: Double = 0.75
     @AppStorage("pharos.showInspector") private var showInspector: Bool = true
     @State private var selection: SidebarItem?
@@ -48,37 +49,44 @@ struct MainWindowView: View {
         GeometryReader { proxy in
             let isWideScreen = proxy.size.width >= 1180
             let isInspectorVisible = isWideScreen && showInspector
+            let isSidebarCollapsed = (selection == .portsOverview || selection == nil)
+            let sidebarWidth: CGFloat = isSidebarCollapsed ? 72 : 236
+            let sidebarRadius: CGFloat = isSidebarCollapsed ? 22 : 16
 
             ZStack(alignment: .topLeading) {
                 HStack(alignment: .top, spacing: 0) {
-                    // 1. Floating Sidebar Island (圆角矩形悬浮浮岛，内置交通灯)
-                    sidebarIsland(isWideScreen: isWideScreen)
-                        .frame(width: 236)
+                    // 1. Single Persistent Floating Sidebar Island (morphs seamlessly 72pt capsule ↔ 236pt island)
+                    let islandShape = RoundedRectangle(cornerRadius: sidebarRadius, style: .continuous)
+                    sidebarIsland(isWideScreen: isWideScreen, isCollapsed: isSidebarCollapsed)
+                        .frame(width: sidebarWidth)
                         .frame(maxHeight: .infinity)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .clipShape(islandShape)
                         .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            islandShape
                                 .fill(Color.black.opacity(0.045))
                                 .offset(y: 1.5)
                         )
                         .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            islandShape
                                 .fill(PharosColor.surface)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            islandShape
                                 .strokeBorder(PharosColor.separator.opacity(0.38), lineWidth: 0.5)
                         )
-                        .padding(.trailing, 14) // 14pt 导航与中间区隔离带
+                        .padding(.vertical, 10)
+                        .padding(.trailing, isSidebarCollapsed ? 12 : 14)
 
                     // 2. Detail Canvas (Fluid Flex) with non-intrusive bottom-center floating morphing pill
                     detailView
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selection)
                         .overlay(alignment: .bottom) {
                             FloatingNotificationPillOverlay(
                                 selection: $selection,
                                 dismissedUpdateVersion: $dismissedUpdateVersion
                             )
+                            .padding(.bottom, 10)
                         }
                         .overlay(alignment: .topTrailing) {
                             if isWideScreen && !showInspector {
@@ -96,7 +104,8 @@ struct MainWindowView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help(l10n.toggleInspector)
-                                .padding(14)
+                                .padding(.top, 24)
+                                .padding(.trailing, 14)
                                 .transition(.opacity)
                             }
                         }
@@ -108,10 +117,12 @@ struct MainWindowView: View {
                                 showInspector = false
                             }
                         }
+                        .padding(.vertical, 10)
                         .padding(.leading, 16) // 16pt 中间与右卡片安全区 (Center-to-Right Safe Gutter)
                         .transition(.opacity)
                     }
                 }
+                .animation(reduceMotion ? nil : .spring(duration: 0.34, bounce: 0.02), value: isSidebarCollapsed)
 
                 // 4. Bento Floating Notification Center Drawer (no arrowed popover; glides out next to sidebar header)
                 if showNotificationCenter {
@@ -142,8 +153,8 @@ struct MainWindowView: View {
                             }
                         }
                     )
-                    .padding(.leading, 250)
-                    .padding(.top, 4)
+                    .padding(.leading, isSidebarCollapsed ? 86 : 250)
+                    .padding(.top, 14)
                     .transition(
                         .asymmetric(
                             insertion: .scale(scale: 0.94, anchor: .topLeading).combined(with: .opacity),
@@ -154,7 +165,7 @@ struct MainWindowView: View {
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.84), value: showNotificationCenter)
-            .padding(10)
+            .padding(.horizontal, 10)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .background(PharosColor.windowGradient)
@@ -198,10 +209,10 @@ struct MainWindowView: View {
         }
     }
 
-    private func sidebarIsland(isWideScreen: Bool) -> some View {
+    private func sidebarIsland(isWideScreen: Bool, isCollapsed: Bool) -> some View {
         VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
-                sidebarContentList
+                sidebarContentList(isCollapsed: isCollapsed)
                     .pharosHiddenScroller()
             }
             .overlay(alignment: .top) {
@@ -213,31 +224,34 @@ struct MainWindowView: View {
                 SidebarNotificationBellPill(isPresented: $showNotificationCenter)
                     .padding(.top, 9)
                     .padding(.trailing, 10)
+                    .opacity(isCollapsed ? 0 : 1)
+                    .allowsHitTesting(!isCollapsed)
             }
 
-            sidebarBottomIsland(isWideScreen: isWideScreen)
+            sidebarBottomIsland(isWideScreen: isWideScreen, isCollapsed: isCollapsed)
         }
     }
 
-    private var sidebarContentList: some View {
+    private func sidebarContentList(isCollapsed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             // Top: Dashboard Hero Item
             PharosSidebarRow(
                 icon: "square.grid.2x2",
                 title: l10n.dashboard,
                 badge: store.totalPorts > 0 ? "\(store.totalPorts)" : nil,
-                isSelected: selection == .portsOverview
+                isSelected: selection == .portsOverview || selection == nil,
+                isCollapsed: isCollapsed
             ) {
                 selection = .portsOverview
             }
 
             PharosListDivider()
                 .padding(.vertical, 4)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, isCollapsed ? 16 : 6)
 
             // Group 1: 系统与硬件 (System & Hardware)
-            PharosSidebarSectionHeader(title: l10n.systemAndHardware)
-                .padding(.horizontal, 10)
+            PharosSidebarSectionHeader(title: l10n.systemAndHardware, isCollapsed: isCollapsed)
+                .padding(.horizontal, isCollapsed ? 16 : 10)
                 .padding(.top, 4)
                 .padding(.bottom, 2)
 
@@ -250,7 +264,8 @@ struct MainWindowView: View {
                 badge: store.system.map { "\(Int(($0.usedFraction * 100).rounded()))%" },
                 badgeIcon: memoryAlert != nil ? (memoryAlert?.level == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill") : nil,
                 badgeColor: memoryAlertColor,
-                isSelected: selection == .systemMemory
+                isSelected: selection == .systemMemory,
+                isCollapsed: isCollapsed
             ) {
                 selection = .systemMemory
             }
@@ -268,7 +283,8 @@ struct MainWindowView: View {
                 }(),
                 badgeIcon: diskAlert != nil ? (diskAlert?.level == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill") : nil,
                 badgeColor: diskAlertColor,
-                isSelected: selection == .diskUsage
+                isSelected: selection == .diskUsage,
+                isCollapsed: isCollapsed
             ) {
                 selection = .diskUsage
             }
@@ -310,7 +326,8 @@ struct MainWindowView: View {
                     badge: badgeText,
                     badgeIcon: badgeIcon,
                     badgeColor: badgeColor,
-                    isSelected: selection == .battery
+                    isSelected: selection == .battery,
+                    isCollapsed: isCollapsed
                 ) {
                     selection = .battery
                 }
@@ -345,14 +362,15 @@ struct MainWindowView: View {
                 badge: chipTemp.map { ThermalStyle.temp($0) },
                 badgeIcon: thermalBadgeIcon,
                 badgeColor: thermalBadgeColor,
-                isSelected: selection == .thermals
+                isSelected: selection == .thermals,
+                isCollapsed: isCollapsed
             ) {
                 selection = .thermals
             }
 
             // Group 2: 环境与运行时 (Runtime & Services)
-            PharosSidebarSectionHeader(title: l10n.runtimeAndServices)
-                .padding(.horizontal, 10)
+            PharosSidebarSectionHeader(title: l10n.runtimeAndServices, isCollapsed: isCollapsed)
+                .padding(.horizontal, isCollapsed ? 16 : 10)
                 .padding(.top, 6)
                 .padding(.bottom, 2)
 
@@ -360,7 +378,8 @@ struct MainWindowView: View {
                 icon: "shippingbox",
                 title: l10n.packagesTitle,
                 badge: packageStore.globalCliCount > 0 ? "\(packageStore.globalCliCount)" : nil,
-                isSelected: selection == .packages
+                isSelected: selection == .packages,
+                isCollapsed: isCollapsed
             ) {
                 selection = .packages
             }
@@ -372,7 +391,8 @@ struct MainWindowView: View {
                     let browserCount = store.chrome.filter { ChromeStore.shared.isVisible($0.config.browser) }.count
                     return browserCount > 0 ? "\(browserCount)" : nil
                 }(),
-                isSelected: selection == .browsersAndNetwork
+                isSelected: selection == .browsersAndNetwork,
+                isCollapsed: isCollapsed
             ) {
                 selection = .browsersAndNetwork
             }
@@ -383,14 +403,15 @@ struct MainWindowView: View {
                 badge: agentStore.totalDatabases > 0 ? "\(agentStore.totalDatabases)" : nil,
                 badgeIcon: agentStore.orphanedCount > 0 ? "exclamationmark.triangle.fill" : nil,
                 badgeColor: PharosColor.warning,
-                isSelected: selection == .agentChats
+                isSelected: selection == .agentChats,
+                isCollapsed: isCollapsed
             ) {
                 selection = .agentChats
             }
 
             // Group 3: 系统维护 (Maintenance)
-            PharosSidebarSectionHeader(title: l10n.systemMaintenance)
-                .padding(.horizontal, 10)
+            PharosSidebarSectionHeader(title: l10n.systemMaintenance, isCollapsed: isCollapsed)
+                .padding(.horizontal, isCollapsed ? 16 : 10)
                 .padding(.top, 6)
                 .padding(.bottom, 2)
 
@@ -400,7 +421,8 @@ struct MainWindowView: View {
                 badge: cleanup.totalBytes > 0 ? ByteFormat.short(cleanup.totalBytes) : nil,
                 badgeIcon: diskAlert != nil ? (diskAlert?.level == .critical ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill") : nil,
                 badgeColor: diskAlertColor,
-                isSelected: selection == .diskCleanup
+                isSelected: selection == .diskCleanup,
+                isCollapsed: isCollapsed
             ) {
                 selection = .diskCleanup
             }
@@ -408,58 +430,62 @@ struct MainWindowView: View {
             PharosSidebarRow(
                 icon: "slider.horizontal.3",
                 title: l10n.customizeTitle,
-                isSelected: selection == .customize
+                isSelected: selection == .customize,
+                isCollapsed: isCollapsed
             ) {
                 selection = .customize
             }
 
-            // Group 4: 常用项目 (Favorites)
-            if !workspaces.favorites.isEmpty {
-                PharosSidebarSectionHeader(title: l10n.favorites) {
-                    Button {
-                        if let id = workspaces.addFolder() { selection = .favorite(id) }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .medium))
+            // Groups 4 & 5 live directly on Dashboard; show them smoothly when expanded on other pages.
+            if !isCollapsed {
+                // Group 4: 常用项目 (Favorites)
+                if !workspaces.favorites.isEmpty {
+                    PharosSidebarSectionHeader(title: l10n.favorites) {
+                        Button {
+                            if let id = workspaces.addFolder() { selection = .favorite(id) }
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                        .buttonStyle(.borderless)
+                        .help(l10n.addWorkspace)
                     }
-                    .buttonStyle(.borderless)
-                    .help(l10n.addWorkspace)
-                }
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
-                .padding(.bottom, 2)
-
-                ForEach(workspaces.statuses(store.projects), id: \.favorite.id) { s in
-                    FavoriteSidebarRow(
-                        status: s,
-                        isSelected: selection == .favorite(s.favorite.id)
-                    ) {
-                        selection = .favorite(s.favorite.id)
-                    }
-                    .contextMenu {
-                        Button(l10n.openInTerminal) { workspaces.openInTerminal(s.favorite) }
-                            .disabled(s.favorite.command.isEmpty)
-                        Button(l10n.revealInFinder) { workspaces.revealInFinder(s.favorite) }
-                        Divider()
-                        Button(l10n.removeFavorite) { workspaces.unpin(id: s.favorite.id) }
-                    }
-                }
-            }
-
-            // Group 5: 运行中进程 (Running Projects)
-            if !store.projects.isEmpty {
-                PharosSidebarSectionHeader(title: l10n.runningProjects)
                     .padding(.horizontal, 10)
                     .padding(.top, 6)
                     .padding(.bottom, 2)
 
-                ForEach(store.projects) { project in
-                    ProjectSidebarRow(
-                        project: project,
-                        isPinned: workspaces.isPinned(project),
-                        isSelected: selection == .project(project.id)
-                    ) {
-                        selection = .project(project.id)
+                    ForEach(workspaces.statuses(store.projects), id: \.favorite.id) { s in
+                        FavoriteSidebarRow(
+                            status: s,
+                            isSelected: selection == .favorite(s.favorite.id)
+                        ) {
+                            selection = .favorite(s.favorite.id)
+                        }
+                        .contextMenu {
+                            Button(l10n.openInTerminal) { workspaces.openInTerminal(s.favorite) }
+                                .disabled(s.favorite.command.isEmpty)
+                            Button(l10n.revealInFinder) { workspaces.revealInFinder(s.favorite) }
+                            Divider()
+                            Button(l10n.removeFavorite) { workspaces.unpin(id: s.favorite.id) }
+                        }
+                    }
+                }
+
+                // Group 5: 运行中进程 (Running Projects)
+                if !store.projects.isEmpty {
+                    PharosSidebarSectionHeader(title: l10n.runningProjects)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 6)
+                        .padding(.bottom, 2)
+
+                    ForEach(store.projects) { project in
+                        ProjectSidebarRow(
+                            project: project,
+                            isPinned: workspaces.isPinned(project),
+                            isSelected: selection == .project(project.id)
+                        ) {
+                            selection = .project(project.id)
+                        }
                     }
                 }
             }
@@ -518,98 +544,155 @@ struct MainWindowView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func sidebarBottomIsland(isWideScreen: Bool) -> some View {
-        HStack(spacing: PharosSpacing.s) {
-            // Circle button 1: Quick refresh
-            Button {
-                Task { await store.refresh() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(PharosColor.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Circle().fill(PharosColor.fill))
-                    .overlay(Circle().stroke(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
-            }
-            .buttonStyle(.plain)
-            .help(l10n.refreshNow)
+    private func sidebarBottomIsland(isWideScreen: Bool, isCollapsed: Bool) -> some View {
+        Group {
+            if isCollapsed {
+                VStack(spacing: PharosSpacing.s) {
+                    // Notification Center circular button
+                    Button {
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                            showNotificationCenter.toggle()
+                        }
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: notifier.activeInAppAlerts.isEmpty ? "bell" : "bell.badge.fill")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(showNotificationCenter ? PharosColor.accent : PharosColor.textSecondary)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(showNotificationCenter ? PharosColor.accent.opacity(0.14) : PharosColor.fill.opacity(0.72)))
+                                .overlay(Circle().stroke(showNotificationCenter ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.32), lineWidth: 0.5))
 
-            // Circle button 2: Settings
-            Button {
-                selection = .settings
-            } label: {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(selection == .settings ? PharosColor.accent : PharosColor.textSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(selection == .settings ? PharosColor.accent.opacity(0.14) : PharosColor.fill))
-                        .overlay(Circle().stroke(selection == .settings ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.35), lineWidth: 0.5))
-
-                    if updateStore.availableManifest != nil {
-                        Circle()
-                            .fill(PharosColor.amber)
-                            .frame(width: 7, height: 7)
-                            .offset(x: 1, y: 1)
+                            if !notifier.activeInAppAlerts.isEmpty {
+                                Circle()
+                                    .fill(PharosColor.amber)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 1, y: 1)
+                            }
+                        }
                     }
-                }
-            }
-            .buttonStyle(.plain)
-            .help(l10n.settings)
+                    .buttonStyle(.plain)
+                    .help(l10n.notificationCenterTitle)
 
-            // Circle button 3: Inspector Toggle (Visible on wide screen)
-            if isWideScreen {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.25)) {
-                        showInspector.toggle()
+                    // Settings circular button (echoing reference bottom gear orb)
+                    Button {
+                        selection = .settings
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(selection == .settings ? PharosColor.accent : PharosColor.textSecondary)
+                                .frame(width: 34, height: 34)
+                                .background(Circle().fill(selection == .settings ? PharosColor.accent.opacity(0.14) : PharosColor.fill.opacity(0.72)))
+                                .overlay(Circle().stroke(selection == .settings ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.32), lineWidth: 0.5))
+
+                            if updateStore.availableManifest != nil {
+                                Circle()
+                                    .fill(PharosColor.amber)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 1, y: 1)
+                            }
+                        }
                     }
-                } label: {
-                    Image(systemName: "sidebar.trailing")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(showInspector ? PharosColor.accent : PharosColor.textSecondary)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(showInspector ? PharosColor.accent.opacity(0.14) : PharosColor.fill))
-                        .overlay(Circle().stroke(showInspector ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.35), lineWidth: 0.5))
+                    .buttonStyle(.plain)
+                    .help(l10n.settings)
                 }
-                .buttonStyle(.plain)
-                .help(l10n.toggleInspector)
-            }
+                .frame(maxWidth: .infinity)
+                .padding(.top, PharosSpacing.s)
+                .padding(.bottom, PharosSpacing.m)
+            } else {
+                HStack(spacing: PharosSpacing.s) {
+                    // Circle button 1: Quick refresh
+                    Button {
+                        Task { await store.refresh() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(PharosColor.textSecondary)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(PharosColor.fill))
+                            .overlay(Circle().stroke(PharosColor.separator.opacity(0.35), lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.refreshNow)
 
-            Spacer(minLength: 4)
+                    // Circle button 2: Settings
+                    Button {
+                        selection = .settings
+                    } label: {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(selection == .settings ? PharosColor.accent : PharosColor.textSecondary)
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(selection == .settings ? PharosColor.accent.opacity(0.14) : PharosColor.fill))
+                                .overlay(Circle().stroke(selection == .settings ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.35), lineWidth: 0.5))
 
-            // Status Pill (inspired by the green pill in reference image)
-            Button {
-                Task { await store.refresh() }
-            } label: {
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(store.projects.isEmpty ? Color.secondary.opacity(0.4) : Color.green)
-                        .frame(width: 6, height: 6)
-                    Text(store.projects.isEmpty
-                         ? l10n.notRunning
-                         : "\(store.projects.count) \(l10n.projects)")
-                        .font(PharosFont.captionDigits)
-                        .fontWeight(.medium)
-                        .foregroundStyle(PharosColor.textPrimary)
-                        .lineLimit(1)
+                            if updateStore.availableManifest != nil {
+                                Circle()
+                                    .fill(PharosColor.amber)
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 1, y: 1)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.settings)
+
+                    // Circle button 3: Inspector Toggle (Visible on wide screen)
+                    if isWideScreen {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                showInspector.toggle()
+                            }
+                        } label: {
+                            Image(systemName: "sidebar.trailing")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(showInspector ? PharosColor.accent : PharosColor.textSecondary)
+                                .frame(width: 32, height: 32)
+                                .background(Circle().fill(showInspector ? PharosColor.accent.opacity(0.14) : PharosColor.fill))
+                                .overlay(Circle().stroke(showInspector ? PharosColor.accent.opacity(0.4) : PharosColor.separator.opacity(0.35), lineWidth: 0.5))
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n.toggleInspector)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    // Status Pill
+                    Button {
+                        Task { await store.refresh() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(store.projects.isEmpty ? Color.secondary.opacity(0.4) : Color.green)
+                                .frame(width: 6, height: 6)
+                            Text(store.projects.isEmpty
+                                 ? l10n.notRunning
+                                 : "\(store.projects.count) \(l10n.projects)")
+                                .font(PharosFont.captionDigits)
+                                .fontWeight(.medium)
+                                .foregroundStyle(PharosColor.textPrimary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(store.projects.isEmpty ? PharosColor.fill : Color.green.opacity(0.14))
+                        )
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .stroke(store.projects.isEmpty ? PharosColor.separator.opacity(0.3) : Color.green.opacity(0.35), lineWidth: 0.5)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .help(l10n.summary(projects: store.projects.count, memory: ByteFormat.short(store.totalMemory)))
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 32)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(store.projects.isEmpty ? PharosColor.fill : Color.green.opacity(0.14))
-                )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .stroke(store.projects.isEmpty ? PharosColor.separator.opacity(0.3) : Color.green.opacity(0.35), lineWidth: 0.5)
-                )
+                .padding(.horizontal, PharosSpacing.m)
+                .padding(.top, PharosSpacing.s)
+                .padding(.bottom, PharosSpacing.s + 4)
             }
-            .buttonStyle(.plain)
-            .help(l10n.summary(projects: store.projects.count, memory: ByteFormat.short(store.totalMemory)))
         }
-        .padding(.horizontal, PharosSpacing.m)
-        .padding(.top, PharosSpacing.s)
-        .padding(.bottom, PharosSpacing.s + 4)
         .background(
             VStack(spacing: 0) {
                 PharosListDivider()
@@ -798,25 +881,43 @@ private struct TunableFrostedHeader: View {
 
 private struct PharosSidebarSectionHeader<Trailing: View>: View {
     let title: String
+    var isCollapsed: Bool = false
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack {
-            Text(title)
-                .font(PharosFont.caption)
-                .fontWeight(.semibold)
-                .foregroundStyle(PharosColor.textTertiary)
-                .textCase(.none)
-            Spacer()
-            trailing
+        ZStack(alignment: .leading) {
+            // Expanded section label (keeps constant 18pt slot so icons below never shift vertically)
+            HStack {
+                Text(title)
+                    .font(PharosFont.caption)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(PharosColor.textTertiary)
+                    .textCase(.none)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                trailing
+            }
+            .opacity(isCollapsed ? 0 : 1)
+            .allowsHitTesting(!isCollapsed)
+
+            // Collapsed subtle horizontal hairline divider in the exact same vertical slot
+            if isCollapsed {
+                Rectangle()
+                    .fill(PharosColor.separator.opacity(0.32))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 0.5)
+            }
         }
+        .frame(height: 18, alignment: .center)
+        .clipped()
         .padding(.top, PharosSpacing.xs)
     }
 }
 
 private extension PharosSidebarSectionHeader where Trailing == EmptyView {
-    init(title: String) {
-        self.init(title: title) { EmptyView() }
+    init(title: String, isCollapsed: Bool = false) {
+        self.init(title: title, isCollapsed: isCollapsed) { EmptyView() }
     }
 }
 
@@ -828,71 +929,125 @@ private struct PharosSidebarRow: View {
     var badgeIcon: String? = nil
     var badgeColor: Color? = nil
     let isSelected: Bool
+    var isCollapsed: Bool = false
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
 
     var body: some View {
+        let isDark = colorScheme == .dark
+        let rowRadius: CGFloat = isCollapsed ? 18 : 8
+        let rowShape = RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+
         Button(action: action) {
-            HStack(spacing: PharosSpacing.s) {
-                Image(systemName: icon)
-                    .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? PharosColor.accent : PharosColor.textSecondary)
-                    .frame(width: 20, alignment: .center)
-                Text(title)
-                    .font(PharosFont.rowLabel)
-                    .fontWeight(isSelected ? .semibold : .regular)
-                    .foregroundStyle(PharosColor.textPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-                if let badgeIcon {
-                    Image(systemName: badgeIcon)
-                        .font(.system(size: 10))
-                        .foregroundStyle(badgeColor ?? PharosColor.textSecondary)
+            HStack(spacing: isCollapsed ? 0 : PharosSpacing.s) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: icon)
+                        .font(.system(size: 14, weight: isSelected && isCollapsed ? .semibold : .regular))
+                        .foregroundStyle(isSelected ? (isCollapsed ? PharosColor.textPrimary : PharosColor.accent) : (isHovered ? PharosColor.textPrimary : PharosColor.textSecondary))
+                        .frame(width: 20, height: 20, alignment: .center)
+
+                    if isCollapsed, badgeIcon != nil, let alertColor = badgeColor {
+                        Circle()
+                            .fill(alertColor)
+                            .frame(width: 6, height: 6)
+                            .overlay(Circle().strokeBorder(PharosColor.surface, lineWidth: 1))
+                            .offset(x: 4, y: -2)
+                    }
                 }
-                if let badge {
-                    Text(badge)
-                        .font(PharosFont.captionDigits)
-                        .foregroundStyle(badgeColor ?? PharosColor.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(
-                                isSelected
-                                    ? PharosColor.surface
-                                    : (badgeColor != nil ? badgeColor!.opacity(0.14) : PharosColor.fill.opacity(0.8))
-                            )
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(badgeColor?.opacity(0.35) ?? Color.clear, lineWidth: 0.5)
-                        )
-                }
-                if let extraBadge {
-                    Text(extraBadge)
-                        .font(PharosFont.captionDigits)
-                        .foregroundStyle(PharosColor.textSecondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(isSelected ? PharosColor.surface : PharosColor.fill.opacity(0.8))
-                        )
+                .frame(width: isCollapsed ? 36 : 20, height: 26, alignment: .center)
+
+                if !isCollapsed {
+                    HStack(spacing: PharosSpacing.s) {
+                        Text(title)
+                            .font(PharosFont.rowLabel)
+                            .fontWeight(isSelected ? .semibold : .regular)
+                            .foregroundStyle(PharosColor.textPrimary)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        if let badgeIcon {
+                            Image(systemName: badgeIcon)
+                                .font(.system(size: 10))
+                                .foregroundStyle(badgeColor ?? PharosColor.textSecondary)
+                        }
+                        if let badge {
+                            Text(badge)
+                                .font(PharosFont.captionDigits)
+                                .foregroundStyle(badgeColor ?? PharosColor.textSecondary)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(
+                                    Capsule().fill(
+                                        isSelected
+                                            ? PharosColor.surface
+                                            : (badgeColor != nil ? badgeColor!.opacity(0.14) : PharosColor.fill.opacity(0.8))
+                                    )
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(badgeColor?.opacity(0.35) ?? Color.clear, lineWidth: 0.5)
+                                )
+                        }
+                        if let extraBadge {
+                            Text(extraBadge)
+                                .font(PharosFont.captionDigits)
+                                .foregroundStyle(PharosColor.textSecondary)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 2)
+                                .background(
+                                    Capsule().fill(isSelected ? PharosColor.surface : PharosColor.fill.opacity(0.8))
+                                )
+                        }
+                    }
+                    .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
+            .padding(.horizontal, isCollapsed ? 0 : 10)
+            .frame(maxWidth: isCollapsed ? 36 : .infinity, minHeight: 34, maxHeight: 34, alignment: isCollapsed ? .center : .leading)
+            .clipped()
+            .contentShape(rowShape)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected
-                          ? PharosColor.fill
-                          : (isHovered ? PharosColor.fill.opacity(0.4) : Color.clear))
+                rowShape
+                    .fill(rowBackground(isDark: isDark))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? PharosColor.separator.opacity(0.3) : Color.clear, lineWidth: 0.5)
+                rowShape
+                    .strokeBorder(rowBorder(isDark: isDark), lineWidth: isCollapsed && isSelected ? 0.8 : 0.5)
             )
+            .shadow(
+                color: (isCollapsed && isSelected) ? Color.black.opacity(isDark ? 0.32 : 0.085) : .clear,
+                radius: 4,
+                x: 0,
+                y: 1.5
+            )
+            .frame(maxWidth: .infinity, alignment: isCollapsed ? .center : .leading)
         }
         .buttonStyle(.plain)
+        .help(isCollapsed ? title : "")
+        .accessibilityLabel(title)
         .onHover { isHovered = $0 }
+    }
+
+    private func rowBackground(isDark: Bool) -> Color {
+        if isSelected {
+            if isCollapsed {
+                return isDark ? PharosColor.fillPressed : PharosColor.surface
+            }
+            return PharosColor.fill
+        }
+        if isHovered {
+            return PharosColor.fill.opacity(isCollapsed ? 0.65 : 0.4)
+        }
+        return Color.clear
+    }
+
+    private func rowBorder(isDark: Bool) -> Color {
+        if isSelected {
+            if isCollapsed {
+                return isDark ? Color.white.opacity(0.22) : PharosColor.separator.opacity(0.42)
+            }
+            return PharosColor.separator.opacity(0.3)
+        }
+        return Color.clear
     }
 }
 

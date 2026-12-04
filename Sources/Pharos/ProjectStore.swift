@@ -91,6 +91,8 @@ final class ProjectStore: ObservableObject {
     private let backgroundSeconds: TimeInterval = 30
     private var timer: Timer?
     private var viewers = 0
+    private var scansSinceRelief = 0
+    private var hasRelievedStartupHeap = false
     private var mountObservers: [NSObjectProtocol] = []
 
     init() {
@@ -274,7 +276,10 @@ final class ProjectStore: ObservableObject {
         let alive = stubborn.intersection(projects.map(\.id))
         if alive != stubborn { stubborn = alive }
         ChromeStore.shared.clearStubborn(keeping: Set(chrome.map(\.id)))
-        if viewers == 0 {
+        scansSinceRelief += 1
+        if viewers == 0 || !hasRelievedStartupHeap || scansSinceRelief >= 4 {
+            hasRelievedStartupHeap = true
+            scansSinceRelief = 0
             malloc_zone_pressure_relief(nil, 0)
         }
         if viewers == 0 {

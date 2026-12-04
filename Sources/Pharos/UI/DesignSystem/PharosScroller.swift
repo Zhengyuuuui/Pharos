@@ -7,7 +7,9 @@ import SwiftUI
 /// Replaces macOS's chunky default vertical scrollers (which can be 15pt+ with dark tracks when
 /// an external mouse is connected or System Settings enforces 'Always show scroll bars').
 /// Eliminates visual noise while providing an elegant, non-intrusive indicator that gently brightens on hover.
-public final class PharosSlimScroller: NSScroller {
+public class PharosSlimScroller: NSScroller {
+    fileprivate var axis: Axis { .vertical }
+
     override public class var isCompatibleWithOverlayScrollers: Bool { true }
 
     override public var scrollerStyle: NSScroller.Style {
@@ -24,14 +26,18 @@ public final class PharosSlimScroller: NSScroller {
         let knobRect = self.rect(for: .knob)
         guard knobRect.width > 0, knobRect.height > 0 else { return }
 
-        let slimWidth: CGFloat = 3.5
-        let rightMargin: CGFloat = 2.0
-        let x = bounds.width - slimWidth - rightMargin
-        let y = knobRect.origin.y + 2
-        let h = max(18, knobRect.height - 4)
-
-        let pillRect = NSRect(x: x, y: y, width: slimWidth, height: h)
-        let path = NSBezierPath(roundedRect: pillRect, xRadius: slimWidth / 2, yRadius: slimWidth / 2)
+        let thickness: CGFloat = 3.5
+        let inset: CGFloat = 2
+        let pillRect: NSRect
+        switch axis {
+        case .horizontal:
+            pillRect = NSRect(x: knobRect.minX + inset, y: knobRect.midY - thickness / 2,
+                              width: max(1, knobRect.width - 2 * inset), height: thickness)
+        case .vertical:
+            pillRect = NSRect(x: bounds.width - thickness - inset, y: knobRect.minY + inset,
+                              width: thickness, height: max(18, knobRect.height - 2 * inset))
+        }
+        let path = NSBezierPath(roundedRect: pillRect, xRadius: thickness / 2, yRadius: thickness / 2)
 
         let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let isHighlighted = (hitPart != .noPart)
@@ -49,13 +55,28 @@ public final class PharosSlimScroller: NSScroller {
     }
 }
 
+private final class PharosSlimHorizontalScroller: PharosSlimScroller {
+    override fileprivate var axis: Axis { .horizontal }
+
+    override class func scrollerWidth(for controlSize: NSControl.ControlSize, scrollerStyle: NSScroller.Style) -> CGFloat {
+        // The thumb is thin, but AppKit needs a nonzero drag target in the overlay lane.
+        NSScroller.scrollerWidth(for: controlSize, scrollerStyle: .overlay)
+    }
+}
+
 // MARK: - Attachers for SwiftUI
 
 public struct PharosSlimScrollerAttacher: NSViewRepresentable {
-    public init() {}
+    private let axis: Axis
+
+    public init(axis: Axis = .vertical) {
+        self.axis = axis
+    }
 
     public func makeNSView(context: Context) -> PharosSlimScrollerNSView {
-        PharosSlimScrollerNSView()
+        let view = PharosSlimScrollerNSView()
+        view.axis = axis
+        return view
     }
 
     public func updateNSView(_ nsView: PharosSlimScrollerNSView, context: Context) {
@@ -64,6 +85,8 @@ public struct PharosSlimScrollerAttacher: NSViewRepresentable {
 }
 
 public final class PharosSlimScrollerNSView: NSView {
+    fileprivate var axis: Axis = .vertical
+
     override public func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         attach()
@@ -76,12 +99,18 @@ public final class PharosSlimScrollerNSView: NSView {
 
     public func attach() {
         guard let sv = enclosingScrollView else { return }
-        if !(sv.verticalScroller is PharosSlimScroller) {
-            let s = PharosSlimScroller()
-            sv.verticalScroller = s
-            sv.scrollerStyle = .overlay
-            sv.autohidesScrollers = true
+        switch axis {
+        case .horizontal:
+            guard sv.hasHorizontalScroller, !(sv.horizontalScroller is PharosSlimHorizontalScroller) else { return }
+            let height = PharosSlimHorizontalScroller.scrollerWidth(for: .regular, scrollerStyle: .overlay)
+            let frame = NSRect(x: 0, y: 0, width: max(sv.bounds.width, 2 * height), height: height)
+            sv.horizontalScroller = PharosSlimHorizontalScroller(frame: frame)
+        case .vertical:
+            guard !(sv.verticalScroller is PharosSlimScroller) else { return }
+            sv.verticalScroller = PharosSlimScroller()
         }
+        sv.scrollerStyle = .overlay
+        sv.autohidesScrollers = true
     }
 
     override public func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -124,10 +153,10 @@ public final class PharosHiddenScrollerNSView: NSView {
 // MARK: - View Modifiers
 
 extension View {
-    /// Replaces bulky default macOS vertical scrollers with an ultra-slim (3.5pt),
+    /// Replaces the default scroller on the given axis with an ultra-slim (3.5pt),
     /// non-intrusive overlay pill that eliminates visual noise across the UI.
-    public func pharosSlimScroller() -> some View {
-        background(PharosSlimScrollerAttacher())
+    public func pharosSlimScroller(_ axis: Axis = .vertical) -> some View {
+        background(PharosSlimScrollerAttacher(axis: axis))
     }
 
     /// Enforces completely hidden scrollbars on containers intended to be borderless and clean (e.g. sidebar),

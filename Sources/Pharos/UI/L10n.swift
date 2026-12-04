@@ -160,9 +160,40 @@ final class L10n: ObservableObject {
     var lastHour: String { en ? "Last hour" : "近 1 小时" }
     var memoryTrend: String { en ? "Memory Trend" : "内存趋势" }
     var devProjects: String { en ? "Dev Projects" : "开发项目" }
-    var devMemoryTrend: String { en ? "Dev Projects Memory" : "开发项目内存趋势" }
     var memoryByProject: String { en ? "Memory by Project" : "各项目内存" }
+    var projectMemoryTreemapChoose: String { en ? "Choose a project" : "选择项目" }
+    var projectMemoryTreemapEmpty: String { en ? "No project memory data" : "暂无项目内存数据" }
+    func projectMemoryTreemapReadout(_ project: String, memory: String) -> String {
+        "\(project) · \(memory)"
+    }
     var portMap: String { en ? "Port Map" : "端口分布" }
+    var portMapLocalOnly: String { en ? "Local only" : "仅本机" }
+    var portMapNonLoopback: String { en ? "Non-loopback" : "非回环" }
+    var portMapNonLoopbackHelp: String {
+        en ? "Bound to at least one non-loopback address. Reachability depends on the address and firewall."
+           : "至少绑定了一个非回环地址。实际可达性取决于监听地址和防火墙。"
+    }
+    var portMapAxis: String {
+        en ? "Port numbers from 0 to 65535, with additional spacing between nearby ports"
+           : "端口号从 0 到 65535，相邻端口适当拉开"
+    }
+    var portMapEmpty: String { en ? "No listening ports" : "没有正在监听的端口" }
+    var portMapViewProject: String { en ? "View Project" : "查看项目" }
+    func portMapPoint(_ port: UInt16, project: String) -> String {
+        en ? "Port \(port), \(project)" : "端口 \(port)，\(project)"
+    }
+    func portMapGroup(_ port: UInt16, count: Int) -> String {
+        en ? "\(count) ports near \(port)" : "端口 \(port) 附近的 \(count) 个端口"
+    }
+    func portMapPointSummary(_ memory: String?, count: Int) -> String {
+        if en {
+            let memoryLabel = memory.map { "Listener memory \($0)" } ?? "Listener memory unavailable"
+            let portCount = count == 1 ? "1 project port" : "\(count) project ports"
+            return "\(memoryLabel) · \(portCount)"
+        }
+        let memoryLabel = memory.map { "监听进程内存 \($0)" } ?? "监听进程内存不可用"
+        return "\(memoryLabel) · 项目共 \(count) 个端口"
+    }
     var project: String { en ? "Project" : "项目" }
     var port: String { en ? "Port" : "端口" }
     var exposed: String { en ? "Exposed" : "对外暴露" }
@@ -464,6 +495,15 @@ final class L10n: ObservableObject {
 
     var favorites: String { en ? "Favorites" : "常用项目" }
     var runningProjects: String { en ? "Running" : "运行中的项目" }
+    var folderFilterAll: String { en ? "All" : "全部" }
+    var folderFilterExposed: String { en ? "Exposed" : "对外暴露" }
+    var folderFilterPinned: String { en ? "Pinned" : "已收藏" }
+    var folderSearchPlaceholder: String { en ? "Filter project or port…" : "搜项目或端口…" }
+    var folderSearchEmpty: String { en ? "No matching running projects" : "没有匹配的运行中项目" }
+    var folderOpenDetails: String { en ? "Details" : "详情" }
+    func folderProcesses(_ n: Int) -> String {
+        en ? "\(n) proc" : "\(n) 进程"
+    }
     var addWorkspace: String { en ? "Add Workspace…" : "添加工作区…" }
     var addWorkspaceMessage: String {
         en ? "Choose project folders. Pharos reads package.json, Makefile, manage.py… to find the start command."
@@ -480,6 +520,14 @@ final class L10n: ObservableObject {
     var removeFavorite: String { en ? "Remove" : "移除" }
     var rename: String { en ? "Rename" : "重命名" }
     var notRunning: String { en ? "Not running" : "未运行" }
+    var favoriteLauncherNoCommand: String { en ? "Start command not set" : "未配置启动命令" }
+    var favoriteLauncherSetCommand: String { en ? "Set start command" : "设置启动命令" }
+    var favoriteLauncherViewPorts: String { en ? "View ports" : "查看端口" }
+    var favoriteLauncherDetails: String { en ? "Project details" : "项目详情" }
+    func favoriteLauncherRunning(ports: String, memory: String) -> String {
+        let running = en ? "Running" : "运行中"
+        return ports.isEmpty ? "\(running) · \(memory)" : "\(running) · \(ports) · \(memory)"
+    }
     var stoppedShort: String { en ? "off" : "未运行" }
     func notRunningLastPorts(_ ports: String) -> String { en ? "Not running · last seen on \(ports)" : "未运行 · 上次端口 \(ports)" }
     func runningSummary(ports: Int, memory: String) -> String {
