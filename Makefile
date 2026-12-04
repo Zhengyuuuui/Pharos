@@ -7,7 +7,7 @@ DMG_NAME = $(APP)-$(VERSION).dmg
 DMG_PATH = dist/$(DMG_NAME)
 DMG_STAGE = dist/dmg-stage
 
-.PHONY: build test app install clean icon assets dmg demo-app demo-install
+.PHONY: build test app install install-cli clean icon assets dmg demo-app demo-install
 
 build:
 	swift build -c release
@@ -79,7 +79,19 @@ install: app
 	sleep 0.5
 	rm -rf /Applications/$(APP).app
 	cp -R $(DIST) /Applications/
+	@$(MAKE) --no-print-directory install-cli
 	open /Applications/$(APP).app
+
+install-cli:
+	@if [ -w /opt/homebrew/bin ]; then \
+		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /opt/homebrew/bin/pharos && \
+		echo "CLI symlink installed: /opt/homebrew/bin/pharos"; \
+	elif [ -w /usr/local/bin ]; then \
+		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /usr/local/bin/pharos && \
+		echo "CLI symlink installed: /usr/local/bin/pharos"; \
+	else \
+		echo "Note: symlink /Applications/$(APP).app/Contents/MacOS/$(APP) into a PATH dir to run 'pharos' directly"; \
+	fi
 
 demo-app: build assets
 	rm -rf "$(DEMO_DIST)"
