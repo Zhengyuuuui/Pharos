@@ -195,6 +195,105 @@ public struct ChromeInstance: Identifiable, Hashable, Sendable {
     public var allPIDs: [Int32] { [pid] + helperPIDs }
 }
 
+/// An existing Chromium profile folder discovered on disk that is not yet saved as a preset.
+public struct DiscoveredChromeProfile: Identifiable, Hashable, Sendable {
+    public let path: String
+    public let folderName: String
+    public let inferredBrowser: ChromiumBrowser
+    public let inferredPort: UInt16?
+    public let profileAccountNames: [String]
+
+    public var id: String { path }
+
+    public init(
+        path: String,
+        folderName: String,
+        inferredBrowser: ChromiumBrowser = .chrome,
+        inferredPort: UInt16? = nil,
+        profileAccountNames: [String] = []
+    ) {
+        self.path = path
+        self.folderName = folderName
+        self.inferredBrowser = inferredBrowser
+        self.inferredPort = inferredPort
+        self.profileAccountNames = profileAccountNames
+    }
+}
+
+/// Pure safety policy governing deletion (Trash) of local Chromium profile folders.
+public enum ChromeProfileDeletePolicy {
+    public enum RejectionReason: Equatable, Sendable {
+        case running
+        case defaultProfile
+        case protectedDirectory
+        case notFound
+        case notAProfileDirectory
+    }
+
+    public enum Decision: Equatable, Sendable {
+        case allowed
+        case rejected(RejectionReason)
+    }
+
+    public static func evaluate(
+        path: String,
+        isDefaultProfile: Bool,
+        isRunning: Bool,
+        homeDirectory: String = NSHomeDirectory(),
+        fileManager: FileManager = .default
+    ) -> Decision {
+        if isRunning { return .rejected(.running) }
+        if isDefaultProfile { return .rejected(.defaultProfile) }
+
+        let normalized = WorkspaceMatcher.normalize(path)
+        let normHome = WorkspaceMatcher.normalize(homeDirectory)
+        guard !normalized.isEmpty, normalized != "/", normalized != normHome else {
+            return .rejected(.protectedDirectory)
+        }
+
+        let defaultDirs = Set(ChromiumBrowser.allCases.map { WorkspaceMatcher.normalize($0.defaultUserDataDir) })
+        if defaultDirs.contains(normalized) {
+            return .rejected(.defaultProfile)
+        }
+
+        let pharosProfilesRoot = WorkspaceMatcher.normalize(normHome + "/Library/Application Support/Pharos/Profiles")
+        let protected: Set<String> = [
+            "/Applications", "/Library", "/System", "/Users", "/bin", "/sbin", "/usr", "/var", "/etc",
+            normHome + "/Applications",
+            normHome + "/Desktop",
+            normHome + "/Documents",
+            normHome + "/Downloads",
+            normHome + "/Library",
+            normHome + "/Library/Application Support",
+            normHome + "/Library/Application Support/Pharos",
+            pharosProfilesRoot,
+            normHome + "/Movies",
+            normHome + "/Music",
+            normHome + "/Pictures",
+            normHome + "/Public",
+        ]
+        if protected.contains(normalized) {
+            return .rejected(.protectedDirectory)
+        }
+
+        var st = stat()
+        guard lstat(normalized, &st) == 0 else {
+            return .rejected(.notFound)
+        }
+        if (st.st_mode & S_IFMT) == S_IFLNK || (st.st_mode & S_IFMT) != S_IFDIR {
+            return .rejected(.notAProfileDirectory)
+        }
+
+        let parent = WorkspaceMatcher.normalize((normalized as NSString).deletingLastPathComponent)
+        let isManagedPharosProfile = (parent == pharosProfilesRoot)
+        if !isManagedPharosProfile && !ChromeInstances.looksLikeProfileDirectory(normalized, fileManager: fileManager) {
+            return .rejected(.notAProfileDirectory)
+        }
+
+        return .allowed
+    }
+}
+
 public enum ChromeInstances {
     public static let appPath = ChromiumBrowser.chrome.appPath
     public static let defaultUserDataDir = ChromiumBrowser.chrome.defaultUserDataDir
@@ -364,6 +463,99 @@ public enum ChromeInstances {
             let user = info["user_name"] as? String ?? ""
             return user.isEmpty ? name : "\(name) (\(user))"
         }
+    }
+
+    public static func defaultProfileSearchRoots(homeDirectory: String = NSHomeDirectory()) -> [String] {
+        let normHome = WorkspaceMatcher.normalize(homeDirectory)
+        return [
+            normHome + "/Library/Application Support/Pharos/Profiles",
+            normHome,
+        ]
+    }
+
+    public static func inferDebugPort(from folderName: String) -> UInt16? {
+        // Match standalone 4-5 digit port segments inside names like "chrome7300-clean" or "edge-9223".
+        var runs: [String] = []
+        var current = ""
+        for ch in folderName {
+            if ch.isASCII && ch.isNumber {
+                current.append(ch)
+            } else if !current.isEmpty {
+                runs.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { runs.append(current) }
+        for token in runs where token.count >= 4 && token.count <= 5 {
+            if let port = UInt16(token), port >= 1024 {
+                return port
+            }
+        }
+        return nil
+    }
+
+    public static func inferBrowser(from folderName: String, fallback: ChromiumBrowser = .chrome) -> ChromiumBrowser {
+        let lower = folderName.lowercased()
+        if lower.contains("canary") { return .chromeCanary }
+        if lower.contains("beta") { return .chromeBeta }
+        if lower.contains("edge") { return .edge }
+        if lower.contains("brave") { return .brave }
+        if lower.contains("chromium") { return .chromium }
+        if lower.contains("chrome") { return .chrome }
+        return fallback
+    }
+
+    public static func looksLikeProfileDirectory(_ path: String, fileManager: FileManager = .default) -> Bool {
+        let markers = ["Local State", "Default", "First Run", "SingletonLock"]
+        return markers.contains { fileManager.fileExists(atPath: path + "/" + $0) }
+    }
+
+    /// Shallowly discovers existing Chromium profile folders not yet tracked in `existingProfileKeys`.
+    public static func discoverProfileFolders(
+        in searchRoots: [String] = defaultProfileSearchRoots(),
+        excluding existingProfileKeys: Set<String> = [],
+        fallbackBrowser: ChromiumBrowser = .chrome,
+        fileManager: FileManager = .default
+    ) -> [DiscoveredChromeProfile] {
+        let excluded = Set(existingProfileKeys.map(WorkspaceMatcher.normalize))
+        let defaultBrowserDirs = Set(ChromiumBrowser.allCases.map { WorkspaceMatcher.normalize($0.defaultUserDataDir) })
+        let home = WorkspaceMatcher.normalize(NSHomeDirectory())
+        let pharosProfilesRoot = WorkspaceMatcher.normalize(home + "/Library/Application Support/Pharos/Profiles")
+
+        var seenPaths = Set<String>()
+        var results: [DiscoveredChromeProfile] = []
+
+        for rawRoot in searchRoots {
+            let root = WorkspaceMatcher.normalize(rawRoot)
+            guard let kids = try? fileManager.contentsOfDirectory(atPath: root) else { continue }
+            for name in kids where !name.hasPrefix(".") {
+                let candidate = WorkspaceMatcher.normalize(root + "/" + name)
+                guard !seenPaths.contains(candidate),
+                      !excluded.contains(candidate),
+                      !defaultBrowserDirs.contains(candidate) else { continue }
+
+                var st = stat()
+                guard lstat(candidate, &st) == 0,
+                      (st.st_mode & S_IFMT) == S_IFDIR else { continue }
+
+                let isUnderManagedRoot = (root == pharosProfilesRoot)
+                guard isUnderManagedRoot || looksLikeProfileDirectory(candidate, fileManager: fileManager) else { continue }
+
+                seenPaths.insert(candidate)
+                let browser = inferBrowser(from: name, fallback: fallbackBrowser)
+                let port = inferDebugPort(from: name)
+                let accounts = profileNames(in: candidate)
+                results.append(DiscoveredChromeProfile(
+                    path: candidate,
+                    folderName: name,
+                    inferredBrowser: browser,
+                    inferredPort: port,
+                    profileAccountNames: accounts
+                ))
+            }
+        }
+
+        return results.sorted { $0.folderName.localizedStandardCompare($1.folderName) == .orderedAscending }
     }
 
     /// Disk usage of a folder (allocated blocks, no symlink following).

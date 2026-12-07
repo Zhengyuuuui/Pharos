@@ -836,6 +836,44 @@ final class L10n: ObservableObject {
     func runningCount(_ n: Int) -> String { en ? "\(n) running" : "\(n) 个运行中" }
     func presetCount(_ n: Int) -> String { en ? "\(n) saved" : "\(n) 个已保存" }
     var revealProfiles: String { en ? "Show default profile folder in Finder" : "在 Finder 中显示默认配置文件夹" }
+    var importProfileFolder: String { en ? "Add from Folder…" : "从文件夹导入…" }
+    var browseFolder: String { en ? "Choose…" : "选择…" }
+    var openProfilesDirectoryInFinder: String { en ? "Open Profiles in Finder" : "在 Finder 打开 Profile 目录" }
+    var discoveredProfilesTitle: String { en ? "Discovered Local Profiles" : "发现未添加的本地 Profile" }
+    func discoveredProfilesSubtitle(_ n: Int) -> String {
+        en ? "\(n) existing browser profile folder(s) on disk" : "本机磁盘上检测到 \(n) 个尚未加入列表的配置文件夹"
+    }
+    var addProfileToList: String { en ? "Add" : "添加" }
+    var removeFromListKeepData: String { en ? "Remove from List (Keep Data)" : "从列表移除（保留数据）" }
+    var deleteProfileFolder: String { en ? "Delete Profile Folder (Trash)…" : "彻底删除配置文件夹（移到废纸篓）…" }
+    func deleteProfileConfirmTitle(_ name: String) -> String {
+        en ? "Move “\(name)” Profile Folder to Trash?" : "确定将「\(name)」配置文件夹移到废纸篓？"
+    }
+    var deleteProfileConfirmButton: String { en ? "Move to Trash & Remove" : "移到废纸篓并移除" }
+    func deleteProfileConfirmMessage(_ path: String, size: String?) -> String {
+        let sizeNote = size.map { en ? " (\($0))" : "（占用 \($0)）" } ?? ""
+        return en
+            ? "This moves the browser profile directory\(sizeNote) to Trash and removes it from Pharos:\n\(path)"
+            : "将把浏览器配置目录\(sizeNote)移至系统废纸篓，并从 Pharos 列表中移除（可从废纸篓恢复）：\n\(path)"
+    }
+    func deleteProfileSuccess(_ name: String) -> String {
+        en ? "Moved “\(name)” profile folder to Trash." : "已将「\(name)」配置文件夹移至废纸篓。"
+    }
+    var deleteProfileRejectedRunning: String {
+        en ? "Quit this browser instance before deleting its profile folder." : "请先退出该浏览器实例，再删除其配置文件夹。"
+    }
+    var deleteProfileRejectedDefault: String {
+        en ? "The browser's default system profile folder cannot be deleted from Pharos." : "系统默认配置文件夹受保护，不能从 Pharos 删除。"
+    }
+    var deleteProfileRejectedProtected: String {
+        en ? "This directory is a protected system or home folder and cannot be deleted." : "该路径属于受保护的系统或个人主目录，禁止删除。"
+    }
+    var deleteProfileRejectedInvalid: String {
+        en ? "Target is missing or not a standalone browser profile directory." : "目标不存在或不是独立的浏览器配置目录。"
+    }
+    func deleteProfileFailed(_ reason: String) -> String {
+        en ? "Couldn't move profile folder to Trash: \(reason)" : "移至废纸篓失败：\(reason)"
+    }
     var chromeLoadFailed: String { en ? "Saved browser presets couldn't be read and were reset." : "已保存的浏览器预设无法读取，已重置。" }
     var chromeSaveFailed: String { en ? "Couldn't save browser presets." : "浏览器预设保存失败。" }
     var chromeNotice: String {

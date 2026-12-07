@@ -65,7 +65,10 @@ final class ChromeStore: ObservableObject {
     @Published private(set) var stubborn: Set<String> = []
     /// Instances with a quit in flight; cards show "Quitting…" until the browser exits.
     @Published private(set) var quitting: Set<String> = []
+    @Published private(set) var discoveredProfiles: [DiscoveredChromeProfile] = []
     @Published var errorMessage: String?
+    @Published var statusMessage: String?
+    private var scanningDiscovered = false
 
     private static let key = "chromePresets.v1"
 
@@ -208,6 +211,140 @@ final class ChromeStore: ObservableObject {
         }
         presets.removeAll { $0.id == id }
         persist()
+    }
+
+    /// Adds an existing profile directory from disk (e.g. `~/chrome7300-clean`), inferring browser & port.
+    @discardableResult
+    func addProfileFolder(_ rawPath: String, browser: ChromiumBrowser? = nil, running: [ChromeInstance] = []) -> String {
+        let normalized = WorkspaceMatcher.normalize(rawPath)
+        let folderName = (normalized as NSString).lastPathComponent
+        let chosenBrowser = browser ?? ChromeInstances.inferBrowser(from: folderName, fallback: defaultBrowser)
+        if let existing = presets.first(where: { WorkspaceMatcher.normalize($0.config.profileKey) == normalized }) {
+            return existing.id
+        }
+        let port = ChromeInstances.inferDebugPort(from: folderName)
+        let config = ChromeConfig(
+            browser: chosenBrowser,
+            userDataDir: normalized,
+            debugPort: port,
+            extraFlags: ["--no-first-run", "--no-default-browser-check"]
+        )
+        let preset = ChromePreset(name: folderName.isEmpty ? chosenBrowser.appName : folderName, config: config)
+        presets.append(preset)
+        persist()
+        loadProfileNames([normalized])
+        refreshDiscoveredProfiles(running: running)
+        return preset.id
+    }
+
+    func refreshDiscoveredProfiles(running: [ChromeInstance]) {
+        guard !scanningDiscovered else { return }
+        scanningDiscovered = true
+        let trackedKeys = Set(presets.map { WorkspaceMatcher.normalize($0.config.profileKey) })
+            .union(running.map { WorkspaceMatcher.normalize($0.config.profileKey) })
+        let fallback = defaultBrowser
+        Task { [weak self] in
+            let found = await Task.detached(priority: .utility) {
+                ChromeInstances.discoverProfileFolders(excluding: trackedKeys, fallbackBrowser: fallback)
+            }.value
+            guard let self else { return }
+            self.scanningDiscovered = false
+            if found != self.discoveredProfiles {
+                self.discoveredProfiles = found
+            }
+        }
+    }
+
+    /// Picks the folder most likely to contain user browser profile directories (`~/chrome*` or `Pharos/Profiles`).
+    func bestProfilesDirectoryForFinder() -> String {
+        let home = WorkspaceMatcher.normalize(NSHomeDirectory())
+        if let firstCustom = discoveredProfiles.first ?? presets.compactMap({ p -> DiscoveredChromeProfile? in
+            guard !p.config.isDefaultProfile else { return nil }
+            let key = WorkspaceMatcher.normalize(p.config.profileKey)
+            return DiscoveredChromeProfile(path: key, folderName: (key as NSString).lastPathComponent)
+        }).first {
+            return WorkspaceMatcher.normalize((firstCustom.path as NSString).deletingLastPathComponent)
+        }
+        let pharosProfiles = home + "/Library/Application Support/Pharos/Profiles"
+        if FileManager.default.fileExists(atPath: pharosProfiles) {
+            return pharosProfiles
+        }
+        return home
+    }
+
+    func openProfilesDirectoryInFinder() {
+        let root = bestProfilesDirectoryForFinder()
+        if let highlight = discoveredProfiles.first(where: {
+            WorkspaceMatcher.normalize(($0.path as NSString).deletingLastPathComponent) == root
+        })?.path {
+            NSWorkspace.shared.selectFile(highlight, inFileViewerRootedAtPath: root)
+        } else {
+            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: root)
+        }
+    }
+
+    func pickProfileFolderInFinder(initialPath: String? = nil) -> String? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = true
+        let dir = initialPath ?? bestProfilesDirectoryForFinder()
+        if !dir.isEmpty {
+            panel.directoryURL = URL(fileURLWithPath: dir)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return WorkspaceMatcher.normalize(url.path)
+    }
+
+    func deleteProfileFolder(
+        path: String,
+        displayName: String,
+        presetID: String?,
+        isDefaultProfile: Bool,
+        isRunning: Bool,
+        running: [ChromeInstance]
+    ) {
+        let l10n = L10n.shared
+        let decision = ChromeProfileDeletePolicy.evaluate(
+            path: path,
+            isDefaultProfile: isDefaultProfile,
+            isRunning: isRunning
+        )
+        switch decision {
+        case .rejected(.running):
+            errorMessage = l10n.deleteProfileRejectedRunning
+            return
+        case .rejected(.defaultProfile):
+            errorMessage = l10n.deleteProfileRejectedDefault
+            return
+        case .rejected(.protectedDirectory):
+            errorMessage = l10n.deleteProfileRejectedProtected
+            return
+        case .rejected(.notFound), .rejected(.notAProfileDirectory):
+            errorMessage = l10n.deleteProfileRejectedInvalid
+            return
+        case .allowed:
+            break
+        }
+
+        let normalized = WorkspaceMatcher.normalize(path)
+        do {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: normalized), resultingItemURL: nil)
+        } catch {
+            errorMessage = l10n.deleteProfileFailed(error.localizedDescription)
+            return
+        }
+
+        if let presetID {
+            remove(id: presetID)
+        }
+        folderSizes.removeValue(forKey: normalized)
+        profileNames.removeValue(forKey: normalized)
+        profileStamps.removeValue(forKey: normalized)
+        statusMessage = l10n.deleteProfileSuccess(displayName)
+        refreshDiscoveredProfiles(running: running)
     }
 
     func add(_ imported: [ChromePreset]) {
