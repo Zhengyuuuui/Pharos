@@ -207,6 +207,22 @@ final class L10n: ObservableObject {
         en ? "Release Port :\(port) (Terminate Process)" : "释放端口 :\(port) (结束进程)"
     }
     var shareOfSystem: String { en ? "of used memory" : "占已用内存" }
+    var telemetryDevMemory: String { en ? "Dev Memory" : "开发内存" }
+    var telemetryActiveServices: String { en ? "Active Ports" : "端口态势" }
+    var telemetrySystemPulse: String { en ? "System Pulse" : "整机脉搏" }
+    func telemetryProjectsPorts(_ projects: Int, _ ports: Int) -> String {
+        en ? "\(projects) proj · \(ports) ports" : "\(projects) 项目 · \(ports) 端口"
+    }
+    func telemetryExposedCount(_ n: Int) -> String {
+        en ? "\(n) exposed" : "\(n) 暴露"
+    }
+    var telemetryAllLocal: String { en ? "Local only" : "全本机" }
+    func telemetryMemoryPressure(_ label: String) -> String {
+        en ? "Mem \(label)" : "内存\(label)"
+    }
+    var telemetryClickSystemMemory: String { en ? "Open System Memory" : "查看系统内存" }
+    var telemetryClickThermals: String { en ? "Open Fans & Temperature" : "查看风扇与温度" }
+    var telemetryClickFilterExposed: String { en ? "Filter exposed services below" : "筛选下方对外暴露项目" }
     var collectingHistory: String {
         en ? "Collecting samples… the chart fills in over the next minutes."
            : "正在采集数据…图表会在接下来几分钟内逐渐填满。"

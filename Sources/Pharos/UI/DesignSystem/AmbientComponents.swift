@@ -168,19 +168,7 @@ struct PharosBentoTile: View {
         .padding(.horizontal, 9)
         .padding(.vertical, 8)
         .frame(width: 126, height: 68, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.black.opacity(0.035))
-                .offset(y: 1.5)
-        )
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(PharosColor.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5)
-        )
+        .pharosSurfaceCard(borderOpacityLight: 0.35)
     }
 }
 
@@ -224,19 +212,7 @@ struct PharosBentoPulse: View {
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
         .frame(width: 260, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.black.opacity(0.035))
-                .offset(y: 1.5)
-        )
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(PharosColor.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5)
-        )
+        .pharosSurfaceCard(borderOpacityLight: 0.35)
     }
 }
 
@@ -274,19 +250,7 @@ struct PharosBentoCard<Content: View>: View {
         }
         .padding(11)
         .frame(width: 260, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.black.opacity(0.035))
-                .offset(y: 1.5)
-        )
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(PharosColor.surface)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(PharosColor.separator.opacity(0.35), lineWidth: 0.5)
-        )
+        .pharosSurfaceCard(borderOpacityLight: 0.35)
     }
 }
 

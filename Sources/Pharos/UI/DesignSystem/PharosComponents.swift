@@ -1,30 +1,60 @@
 import SwiftUI
 
-/// Content container (DESIGN.md §5). Elevation comes from the surface/background
-/// lightness step; the hairline is only added where that step is too weak.
-struct PharosCard<Content: View>: View {
-    var padding: CGFloat = PharosSpacing.cardPadding
-    @ViewBuilder let content: Content
+/// Shared global surface card modifier (DESIGN.md §5): continuous `PharosRadius.card` squircle,
+/// subtle 1.5pt offset base shadow in light mode, `PharosColor.surface` fill, and 0.5pt hairline border.
+struct PharosSurfaceCardModifier: ViewModifier {
+    var cornerRadius: CGFloat = PharosRadius.card
+    var fill: Color = PharosColor.surface
+    var borderOpacityLight: Double = 0.32
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
     private var needsHairline: Bool { scheme == .dark || contrast == .increased }
 
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: PharosRadius.card, style: .continuous)
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
             .background(
                 shape
                     .fill(needsHairline ? Color.clear : Color.black.opacity(0.035))
                     .offset(y: 1.5)
             )
-            .background(shape.fill(PharosColor.surface))
+            .background(shape.fill(fill))
             .overlay {
-                shape.strokeBorder(PharosColor.separator.opacity(needsHairline ? 1.0 : 0.32), lineWidth: 0.5)
+                shape.strokeBorder(
+                    PharosColor.separator.opacity(needsHairline ? 1.0 : borderOpacityLight),
+                    lineWidth: 0.5
+                )
             }
+    }
+}
+
+extension View {
+    func pharosSurfaceCard(
+        cornerRadius: CGFloat = PharosRadius.card,
+        fill: Color = PharosColor.surface,
+        borderOpacityLight: Double = 0.32
+    ) -> some View {
+        modifier(PharosSurfaceCardModifier(
+            cornerRadius: cornerRadius,
+            fill: fill,
+            borderOpacityLight: borderOpacityLight
+        ))
+    }
+}
+
+/// Content container (DESIGN.md §5). Elevation comes from the surface/background
+/// lightness step; the hairline is only added where that step is too weak.
+struct PharosCard<Content: View>: View {
+    var padding: CGFloat = PharosSpacing.cardPadding
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .pharosSurfaceCard()
     }
 }
 

@@ -106,7 +106,7 @@ private struct FavoriteLauncherPreview: View {
     var body: some View {
         let favorite = status.favorite
         let ports = status.ports
-        let shape = RoundedRectangle(cornerRadius: PharosRadius.container, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: PharosRadius.card, style: .continuous)
         HStack(spacing: PharosSpacing.l) {
             VStack(alignment: .leading, spacing: PharosSpacing.s) {
                 Text(favorite.name)
@@ -136,13 +136,11 @@ private struct FavoriteLauncherPreview: View {
         .padding(.horizontal, PharosSpacing.xl)
         .padding(.vertical, PharosSpacing.m)
         .background {
-            shape.fill(PharosColor.surfaceSecondary)
-                .overlay {
-                    shape.fill(EllipticalGradient(colors: [PharosColor.favoritePreviewGlow, .clear],
-                                                  center: UnitPoint(x: 0.86, y: 0.44), endRadiusFraction: 0.67))
-                }
-                .overlay { shape.strokeBorder(PharosColor.separator.opacity(0.32), lineWidth: 1) }
+            shape.fill(EllipticalGradient(colors: [PharosColor.favoritePreviewGlow, .clear],
+                                          center: UnitPoint(x: 0.86, y: 0.44), endRadiusFraction: 0.67))
+                .allowsHitTesting(false)
         }
+        .pharosSurfaceCard(fill: PharosColor.surfaceSecondary)
     }
 
     private func summary(ports: [ListeningPort]) -> String {

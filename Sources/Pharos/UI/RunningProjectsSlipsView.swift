@@ -11,6 +11,7 @@ struct RunningProjectsSlipsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let projects: [Project]
+    private var externalFilter: Binding<Filter>?
     var onSelect: (Project) -> Void = { _ in }
 
     enum Filter: Hashable {
@@ -19,13 +20,34 @@ struct RunningProjectsSlipsView: View {
         case pinned
     }
 
-    @State private var filter: Filter = .all
+    @State private var internalFilter: Filter = .all
     @State private var query: String = ""
     @State private var hoveredID: String? = nil
     @State private var isInsideDeck: Bool = false
     @State private var pendingHoverTask: Task<Void, Never>? = nil
     @State private var collapseTask: Task<Void, Never>? = nil
-    @State private var containerWidth: CGFloat = 680
+    @State private var allowsTwoColumns: Bool = true
+
+    private var filter: Filter {
+        get { externalFilter?.wrappedValue ?? internalFilter }
+        nonmutating set {
+            if let externalFilter {
+                externalFilter.wrappedValue = newValue
+            } else {
+                internalFilter = newValue
+            }
+        }
+    }
+
+    init(
+        projects: [Project],
+        filter: Binding<Filter>? = nil,
+        onSelect: @escaping (Project) -> Void = { _ in }
+    ) {
+        self.projects = projects
+        self.externalFilter = filter
+        self.onSelect = onSelect
+    }
 
     private let stackOverlap: CGFloat = 26
     private static let twoColumnThreshold: CGFloat = 580
@@ -79,7 +101,7 @@ struct RunningProjectsSlipsView: View {
         let pinnedIDs = pinnedProjectIDs
         let exposedCount = projects.reduce(0) { $0 + ($1.ports.contains { !$0.loopbackOnly } ? 1 : 0) }
         let visible = filteredProjects(pinnedIDs: pinnedIDs)
-        let useTwoColumns = containerWidth >= Self.twoColumnThreshold && visible.count >= 4
+        let useTwoColumns = allowsTwoColumns && visible.count >= 4
 
         VStack(alignment: .leading, spacing: PharosSpacing.titleToCard) {
             headerBar(
@@ -130,12 +152,15 @@ struct RunningProjectsSlipsView: View {
         }
         .background {
             GeometryReader { geo in
-                Color.clear.preference(key: FolderDeckWidthKey.self, value: geo.size.width)
+                Color.clear.preference(
+                    key: FolderDeckTwoColumnKey.self,
+                    value: geo.size.width >= Self.twoColumnThreshold
+                )
             }
         }
-        .onPreferenceChange(FolderDeckWidthKey.self) { width in
-            if abs(width - containerWidth) > 1 {
-                containerWidth = width
+        .onPreferenceChange(FolderDeckTwoColumnKey.self) { twoCol in
+            if twoCol != allowsTwoColumns {
+                allowsTwoColumns = twoCol
             }
         }
         .onChange(of: filter) { _, _ in
@@ -344,7 +369,7 @@ private struct FrostedGlassFolderCard: View {
     private let expandedHeight: CGFloat = 148
     private let frontTabHeight: CGFloat = 18
     private let frontTabWidth: CGFloat = 110
-    private let cornerRadius: CGFloat = 13
+    private let cornerRadius: CGFloat = PharosRadius.card
 
     private var primaryPort: ListeningPort? { project.ports.first }
     private var hasExposedPort: Bool { project.ports.contains { !$0.loopbackOnly } }
@@ -364,7 +389,7 @@ private struct FrostedGlassFolderCard: View {
         let frontFlapHeight = totalHeight - frontFlapTopOffset
 
         let backShellShape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let paperShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let paperShape = RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
         let frontFlapShape = GlassFolderFlapShape(
             tabWidth: frontTabWidth,
             tabHeight: frontTabHeight,
@@ -687,9 +712,9 @@ private struct GlassFolderFlapShape: Shape {
     }
 }
 
-private struct FolderDeckWidthKey: PreferenceKey {
-    static var defaultValue: CGFloat = 680
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+private struct FolderDeckTwoColumnKey: PreferenceKey {
+    static var defaultValue: Bool = true
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = nextValue()
     }
 }

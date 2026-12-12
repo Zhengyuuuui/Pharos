@@ -86,32 +86,27 @@ struct PortsOverviewView: View {
     @ObservedObject private var l10n = L10n.shared
     var onSelect: (Project) -> Void = { _ in }
     var onSelectFavorite: (Favorite) -> Void = { _ in }
+    var onOpenSystemMemory: () -> Void = {}
+    var onOpenThermals: () -> Void = {}
 
-    private let metricColumns = [GridItem(.adaptive(minimum: 150), spacing: PharosSpacing.l, alignment: .top)]
+    @State private var runningFilter: RunningProjectsSlipsView.Filter = .all
 
     var body: some View {
         PharosPage {
-            PharosPageHeader(title: l10n.portsOverview)
+            PharosPageHeader(title: l10n.portsOverview) {
+                DashboardViewfinderHUD(
+                    isExposedFilterActive: runningFilter == .exposed,
+                    onToggleExposedFilter: {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            runningFilter = (runningFilter == .exposed) ? .all : .exposed
+                        }
+                    },
+                    onOpenSystemMemory: onOpenSystemMemory,
+                    onOpenThermals: onOpenThermals
+                )
+            }
         } content: {
             FavoritesLauncherView(onSelect: onSelectFavorite)
-
-            PharosSection(title: l10n.overview, systemImage: "gauge.with.dots.needle.33percent") {
-                LazyVGrid(columns: metricColumns, alignment: .leading, spacing: PharosSpacing.l) {
-                    PharosMetricValue(title: l10n.projects,
-                                      value: "\(store.projects.count)",
-                                      systemImage: "shippingbox")
-                    PharosMetricValue(title: l10n.ports,
-                                      value: "\(store.totalPorts)",
-                                      systemImage: "point.3.connected.trianglepath.dotted")
-                    PharosMetricValue(title: l10n.exposed,
-                                      value: "\(store.exposedPorts)",
-                                      detail: store.exposedPorts > 0 ? l10n.exposedHint : nil,
-                                      systemImage: "globe")
-                    PharosMetricValue(title: l10n.memory,
-                                      value: ByteFormat.short(store.totalMemory),
-                                      systemImage: "memorychip")
-                }
-            }
 
             if store.projects.isEmpty {
                 PharosCard {
@@ -130,10 +125,202 @@ struct PortsOverviewView: View {
 
                 RunningProjectsSlipsView(
                     projects: store.projects,
+                    filter: $runningFilter,
                     onSelect: onSelect
                 )
             }
         }
+    }
+}
+
+/// Compact HUD inline with the Dashboard title using the shared `pharosSurfaceCard`
+/// squircle style (`PharosRadius.card`) so its corners and surface elevation match every card below.
+private struct DashboardViewfinderHUD: View {
+    @EnvironmentObject private var store: ProjectStore
+    @ObservedObject private var l10n = L10n.shared
+
+    let isExposedFilterActive: Bool
+    let onToggleExposedFilter: () -> Void
+    let onOpenSystemMemory: () -> Void
+    let onOpenThermals: () -> Void
+
+    var body: some View {
+        let devBytes = store.totalMemory
+        let totalBytes = store.system?.total ?? 0
+        let pct = totalBytes > 0 ? Int(((Double(devBytes) / Double(totalBytes)) * 100).rounded()) : 0
+        let exposed = store.exposedPorts
+        let projectCount = store.projects.count
+        let portCount = store.totalPorts
+        let pressure = store.system?.pressure
+        let chipTemp = store.thermals?.peakChipTemperature
+        let hasSystemPulse = (pressure != nil || chipTemp != nil)
+
+        HStack(alignment: .center, spacing: PharosSpacing.xs) {
+            ViewfinderHUDAction(
+                helpText: totalBytes > 0
+                    ? "\(l10n.telemetryDevMemory) \(ByteFormat.short(devBytes)) / \(ByteFormat.short(totalBytes)) · \(l10n.telemetryClickSystemMemory)"
+                    : l10n.telemetryClickSystemMemory,
+                action: onOpenSystemMemory
+            ) {
+                HStack(spacing: 4) {
+                    Image(systemName: "memorychip")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(PharosColor.textSecondary)
+                    Text(ByteFormat.short(devBytes))
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(PharosColor.textPrimary)
+                        .contentTransition(.numericText())
+                    if totalBytes > 0 {
+                        Text("(\(pct)%)")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(PharosColor.textTertiary)
+                            .contentTransition(.numericText())
+                    }
+                }
+            }
+
+            hudDot
+
+            Text(l10n.telemetryProjectsPorts(projectCount, portCount))
+                .font(.system(size: 11.5).monospacedDigit())
+                .foregroundStyle(PharosColor.textSecondary)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+                .padding(.horizontal, 4)
+
+            if exposed > 0 {
+                hudDot
+
+                ViewfinderHUDAction(
+                    isActive: isExposedFilterActive,
+                    activeTint: PharosColor.amber,
+                    helpText: l10n.telemetryClickFilterExposed,
+                    action: onToggleExposedFilter
+                ) {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(PharosColor.amber)
+                            .frame(width: 5, height: 5)
+                        Text(l10n.telemetryExposedCount(exposed))
+                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(PharosColor.amber)
+                            .contentTransition(.numericText())
+                    }
+                }
+            } else if portCount > 0 {
+                hudDot
+
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(PharosColor.success.opacity(0.85))
+                        .frame(width: 5, height: 5)
+                    Text(l10n.telemetryAllLocal)
+                        .font(.system(size: 11))
+                        .foregroundStyle(PharosColor.textTertiary)
+                }
+                .padding(.horizontal, 4)
+                .help(l10n.localOnlyHelp)
+            }
+
+            if hasSystemPulse {
+                hudDot
+                systemPulseItem(pressure: pressure, chipTemp: chipTemp)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, PharosSpacing.s + 2)
+        .padding(.vertical, PharosSpacing.xs + 1)
+        .pharosSurfaceCard()
+    }
+
+    @ViewBuilder
+    private func systemPulseItem(pressure: MemoryPressure?, chipTemp: Double?) -> some View {
+        let pressureColor: Color = {
+            switch pressure {
+            case .normal: return PharosColor.success
+            case .warning: return PharosColor.warning
+            case .critical: return PharosColor.error
+            case nil: return PharosColor.textTertiary
+            }
+        }()
+
+        let helpText: String = {
+            let action = chipTemp != nil ? l10n.telemetryClickThermals : l10n.telemetryClickSystemMemory
+            if let pressure {
+                return "\(l10n.telemetryMemoryPressure(l10n.pressureLabel(pressure))) · \(action)"
+            }
+            return action
+        }()
+
+        ViewfinderHUDAction(
+            helpText: helpText,
+            action: {
+                if chipTemp != nil {
+                    onOpenThermals()
+                } else {
+                    onOpenSystemMemory()
+                }
+            }
+        ) {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(pressureColor)
+                    .frame(width: 5, height: 5)
+                if let temp = chipTemp {
+                    Text(ThermalStyle.temp(temp))
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundStyle(temp >= 80 ? ThermalStyle.color(temp) : PharosColor.textPrimary)
+                        .contentTransition(.numericText())
+                } else if let pressure {
+                    Text(l10n.pressureLabel(pressure))
+                        .font(.system(size: 11.5, weight: pressure == .normal ? .regular : .medium))
+                        .foregroundStyle(pressure == .normal ? PharosColor.textSecondary : pressureColor)
+                }
+            }
+        }
+    }
+
+    private var hudDot: some View {
+        Circle()
+            .fill(PharosColor.textTertiary.opacity(0.45))
+            .frame(width: 2.5, height: 2.5)
+    }
+}
+
+/// Interactive phrase inside the Viewfinder HUD; concentric rounded-rect wash on hover or active filter.
+private struct ViewfinderHUDAction<Label: View>: View {
+    var isActive: Bool = false
+    var activeTint: Color = PharosColor.accent
+    var helpText: String = ""
+    let action: () -> Void
+    @ViewBuilder let label: Label
+
+    @State private var hovering = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
+        Button(action: action) {
+            label
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background {
+                    if isActive {
+                        shape.fill(activeTint.opacity(0.14))
+                    } else if hovering {
+                        shape.fill(PharosColor.fill.opacity(0.65))
+                    }
+                }
+                .overlay {
+                    if isActive {
+                        shape.strokeBorder(activeTint.opacity(0.42), lineWidth: 0.5)
+                    }
+                }
+                .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .help(helpText)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -161,7 +348,7 @@ struct StatCard: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous).fill(Color.primary.opacity(0.05)))
     }
 }
 
@@ -292,7 +479,7 @@ struct MemoryBloatSectionView: View {
                     }
                     .padding(PharosSpacing.s + 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
                             .fill((diagnosis.criticalCount > 0 ? PharosColor.error : PharosColor.warning).opacity(0.12))
                     )
                 } else {
@@ -324,7 +511,7 @@ struct MemoryBloatSectionView: View {
                     }
                     .padding(PharosSpacing.s + 2)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
                             .fill(PharosColor.success.opacity(0.1))
                     )
                 }
