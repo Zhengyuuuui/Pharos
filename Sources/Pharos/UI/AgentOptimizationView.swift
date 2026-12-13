@@ -7,6 +7,7 @@ struct AgentOptimizationView: View {
     @ObservedObject private var store = AgentChatStore.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
 
     @State private var selectedLevel: CompactionLevel = .level1StreamEvents
     @State private var autoBackup: Bool = true
@@ -34,16 +35,25 @@ struct AgentOptimizationView: View {
     var body: some View {
         VStack(spacing: 0) {
             headerBar
-            Divider()
+            PharosListDivider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: PharosSpacing.m) {
+                VStack(alignment: .leading, spacing: PharosSpacing.l) {
                     if exclusivity.isRunning {
-                        exclusivityWarningBanner
+                        PharosBanner(
+                            kind: .error,
+                            text: "\(l10n.agentEditorRunningWarning) — \(l10n.agentEditorRunningDesc(entry.editor.displayName, pids: exclusivity.pids))"
+                        ) {
+                            PharosTag(l10n.agentProcessBlocked, tint: PharosColor.error)
+                        }
                     }
 
                     if let err = store.optimizationErrorMessage {
-                        errorBanner(err)
+                        PharosBanner(kind: .error, text: err) {
+                            PharosCloseButton(help: l10n.dismiss) {
+                                store.optimizationErrorMessage = nil
+                            }
+                        }
                     }
 
                     if let result = store.compactionResult {
@@ -68,15 +78,15 @@ struct AgentOptimizationView: View {
                         profileFailedView
                     }
                 }
-                .padding(PharosSpacing.l)
+                .padding(PharosSpacing.xl)
                 .pharosSlimScroller()
             }
 
-            Divider()
+            PharosListDivider()
             bottomActionBar
         }
         .frame(minWidth: 700, idealWidth: 760, maxWidth: 840, minHeight: 600, idealHeight: 700, maxHeight: 860)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(PharosColor.windowGradient)
         .alert(l10n.agentStartCompaction, isPresented: $showConfirmAlert) {
             Button(l10n.cancel, role: .cancel) {}
             Button(l10n.agentStartCompaction, role: .destructive) {
@@ -114,17 +124,12 @@ struct AgentOptimizationView: View {
     private var headerBar: some View {
         HStack(spacing: PharosSpacing.m) {
             AgentEditorIconView(editor: entry.editor, customAppPath: entry.customAppPath, size: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: PharosSpacing.s) {
                     Text(entry.workspaceName)
                         .font(PharosFont.sectionTitle)
                         .lineLimit(1)
-                    Text(entry.editor.displayName)
-                        .font(PharosFont.caption)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.primary.opacity(0.06)))
-                        .foregroundStyle(.secondary)
+                    PharosTag(entry.editor.displayName)
                     AgentScopeBadge(scope: entry.scope)
                 }
                 HStack(spacing: 6) {
@@ -133,91 +138,30 @@ struct AgentOptimizationView: View {
                         .foregroundStyle(PharosColor.textTertiary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    IconButton(systemImage: "folder", help: l10n.revealInFinder) {
+                    PharosIconButton(systemImage: "folder", help: l10n.revealInFinder, size: 22) {
                         store.revealInFinder(entry)
                     }
                 }
             }
             Spacer()
-            IconButton(systemImage: "xmark", help: l10n.back) {
+            PharosCloseButton(help: l10n.back, size: 24) {
                 dismiss()
             }
         }
-        .padding(.horizontal, PharosSpacing.l)
-        .padding(.vertical, PharosSpacing.m)
-    }
-
-    // MARK: - Exclusivity Warning Banner
-
-    private var exclusivityWarningBanner: some View {
-        HStack(alignment: .top, spacing: PharosSpacing.s) {
-            Image(systemName: "exclamationmark.octagon.fill")
-                .foregroundStyle(PharosColor.error)
-                .font(.system(size: 16))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(l10n.agentEditorRunningWarning)
-                    .font(PharosFont.rowLabel)
-                    .foregroundStyle(PharosColor.error)
-                Text(l10n.agentEditorRunningDesc(entry.editor.displayName, pids: exclusivity.pids))
-                    .font(PharosFont.caption)
-                    .foregroundStyle(PharosColor.textSecondary)
-            }
-            Spacer()
-            Text(l10n.agentProcessBlocked)
-                .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Capsule().fill(PharosColor.error.opacity(0.15)))
-                .foregroundStyle(PharosColor.error)
-        }
-        .padding(PharosSpacing.m)
-        .background(RoundedRectangle(cornerRadius: 8).fill(PharosColor.error.opacity(0.08)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(PharosColor.error.opacity(0.3), lineWidth: 1))
-    }
-
-    private func errorBanner(_ message: String) -> some View {
-        HStack(spacing: PharosSpacing.s) {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(PharosColor.error)
-            Text(message)
-                .font(PharosFont.caption)
-                .foregroundStyle(PharosColor.textPrimary)
-            Spacer()
-            IconButton(systemImage: "xmark", help: l10n.back) {
-                store.optimizationErrorMessage = nil
-            }
-        }
-        .padding(PharosSpacing.m)
-        .background(RoundedRectangle(cornerRadius: 8).fill(PharosColor.error.opacity(0.08)))
+        .padding(.horizontal, PharosSpacing.xl)
+        .padding(.vertical, PharosSpacing.m + 2)
     }
 
     private func successBanner(_ res: CompactionResult) -> some View {
-        HStack(spacing: PharosSpacing.s) {
-            Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(PharosColor.success)
-                .font(.system(size: 18))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(l10n.agentCompactionSuccess(
-                    orig: ByteFormat.disk(res.initialSizeBytes),
-                    final: ByteFormat.disk(res.finalSizeBytes),
-                    saved: ByteFormat.disk(res.bytesReclaimed)
-                ))
-                .font(PharosFont.rowLabel)
-                .foregroundStyle(PharosColor.textPrimary)
-
-                if res.deletedCount > 0 {
-                    Text(l10n.isZh
-                        ? "清理详情：共删除 \(res.deletedCount) 条冗余记录，耗时 \(String(format: "%.2f", res.duration)) 秒，已完成原生 VACUUM 收缩"
-                        : "Details: \(res.deletedCount) rows pruned in \(String(format: "%.2f", res.duration))s, native VACUUM completed.")
-                    .font(PharosFont.caption)
-                    .foregroundStyle(PharosColor.textSecondary)
-                }
-            }
-            Spacer()
-        }
-        .padding(PharosSpacing.m)
-        .background(RoundedRectangle(cornerRadius: 8).fill(PharosColor.success.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(PharosColor.success.opacity(0.3), lineWidth: 1))
+        let headline = l10n.agentCompactionSuccess(
+            orig: ByteFormat.disk(res.initialSizeBytes),
+            final: ByteFormat.disk(res.finalSizeBytes),
+            saved: ByteFormat.disk(res.bytesReclaimed)
+        )
+        let fullText = res.deletedCount > 0
+            ? "\(headline)\n\(l10n.agentCompactionPrunedDetail(res.deletedCount, duration: res.duration))"
+            : headline
+        return PharosBanner(kind: .success, text: fullText)
     }
 
     // MARK: - Health Score & Capacity Hero Cards
@@ -226,34 +170,38 @@ struct AgentOptimizationView: View {
         PharosCard {
             VStack(alignment: .leading, spacing: PharosSpacing.m) {
                 HStack(alignment: .center) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(l10n.agentHealthScore)
-                            .font(PharosFont.rowLabel)
+                            .font(PharosFont.caption)
                             .foregroundStyle(PharosColor.textSecondary)
-                        HStack(spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: PharosSpacing.s) {
                             Text("\(prof.healthScore)")
-                                .font(.system(size: 28, weight: .bold, design: .rounded))
+                                .font(.system(size: 28, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(healthColor(prof.healthScore))
                             Text("/ 100")
-                                .font(PharosFont.caption)
+                                .font(PharosFont.captionDigits)
                                 .foregroundStyle(PharosColor.textTertiary)
                             healthBadge(prof.healthScore)
                         }
                     }
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: .trailing, spacing: 4) {
                         Text(l10n.agentReclaimableSpace)
-                            .font(PharosFont.rowLabel)
+                            .font(PharosFont.caption)
                             .foregroundStyle(PharosColor.textSecondary)
                         Text(ByteFormat.disk(prof.reclaimableBytes))
-                            .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(prof.reclaimableBytes > 50_000_000 ? PharosColor.accent : PharosColor.success)
+                            .font(.system(size: 24, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(prof.reclaimableBytes > 50_000_000 ? PharosColor.amber : PharosColor.success)
                     }
                 }
 
-                Divider()
+                PharosListDivider()
 
-                HStack(spacing: PharosSpacing.l) {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: PharosSpacing.m), count: 4),
+                    alignment: .leading,
+                    spacing: PharosSpacing.m
+                ) {
                     metricItem(
                         title: l10n.agentTotalStorage,
                         value: ByteFormat.disk(prof.totalPhysicalBytes),
@@ -264,19 +212,19 @@ struct AgentOptimizationView: View {
                         title: l10n.agentCoreStorage,
                         value: ByteFormat.disk(prof.totalPhysicalBytes > prof.reclaimableBytes ? prof.totalPhysicalBytes - prof.reclaimableBytes : 0),
                         sub: l10n.agentCoreStorage,
-                        icon: "bubble.left.and.bubble.right.fill"
+                        icon: "bubble.left.and.bubble.right"
                     )
                     metricItem(
                         title: l10n.agentRedundantStorage,
                         value: ByteFormat.disk(prof.reclaimableBytes),
                         sub: "\(Int((Double(prof.reclaimableBytes) / Double(max(1, prof.totalPhysicalBytes)) * 100).rounded()))%",
                         icon: "sparkles",
-                        accent: prof.reclaimableBytes > 100_000_000
+                        highlight: prof.reclaimableBytes > 100_000_000
                     )
                     metricItem(
                         title: l10n.agentFreelistHoles,
                         value: ByteFormat.disk(prof.freelistBytes),
-                        sub: "\(prof.freelistCount) holes (\(String(format: "%.1f", prof.fragmentationRatio))%)",
+                        sub: "\(prof.freelistCount) (\(String(format: "%.1f", prof.fragmentationRatio))%)",
                         icon: "circle.grid.cross"
                     )
                 }
@@ -284,29 +232,32 @@ struct AgentOptimizationView: View {
         }
     }
 
-    private func metricItem(title: String, value: String, sub: String, icon: String, accent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    private func metricItem(title: String, value: String, sub: String, icon: String, highlight: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
                     .font(.system(size: 10))
-                    .foregroundStyle(accent ? PharosColor.accent : PharosColor.textTertiary)
+                    .foregroundStyle(highlight ? PharosColor.amber : PharosColor.textTertiary)
                 Text(title)
                     .font(PharosFont.caption)
                     .foregroundStyle(PharosColor.textSecondary)
+                    .lineLimit(1)
             }
             Text(value)
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .foregroundStyle(accent ? PharosColor.accent : PharosColor.textPrimary)
+                .font(.system(size: 14, weight: .semibold).monospacedDigit())
+                .foregroundStyle(highlight ? PharosColor.amber : PharosColor.textPrimary)
+                .lineLimit(1)
             Text(sub)
-                .font(PharosFont.technical)
+                .font(PharosFont.captionDigits)
                 .foregroundStyle(PharosColor.textTertiary)
+                .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func healthColor(_ score: Int) -> Color {
         if score >= 80 { return PharosColor.success }
-        if score >= 60 { return Color.orange }
+        if score >= 60 { return PharosColor.warning }
         return PharosColor.error
     }
 
@@ -317,80 +268,64 @@ struct AgentOptimizationView: View {
             if score >= 40 { return l10n.agentHealthBloated }
             return l10n.agentHealthCritical
         }()
-        let color = healthColor(score)
-        return Text(label)
-            .font(.system(size: 10, weight: .bold))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(color.opacity(0.12)))
-            .foregroundStyle(color)
+        return PharosTag(label, tint: healthColor(score))
     }
 
-    // MARK: - Table Space Breakdown
+    // MARK: - Storage Composition (Non-Tabular Proportional Bars)
 
     private func tableBreakdownSection(_ prof: AgentDatabaseProfile) -> some View {
-        PharosCard {
-            VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                HStack {
-                    Label(l10n.tableSpaceBreakdown, systemImage: "tablecells")
-                        .font(PharosFont.rowLabel)
-                    Spacer()
-                    Text(l10n.agentDeepDiagnosticsDesc)
-                        .font(PharosFont.caption)
-                        .foregroundStyle(PharosColor.textTertiary)
-                }
+        let total = Double(max(1, prof.totalPhysicalBytes))
+        let normalBarColor = scheme == .dark ? Color(white: 0.65) : Color(white: 0.35)
 
-                Divider()
+        return PharosSection(title: l10n.tableSpaceBreakdown, systemImage: "square.stack.3d.up") {
+            VStack(alignment: .leading, spacing: PharosSpacing.s + 2) {
+                Text(l10n.agentDeepDiagnosticsDesc)
+                    .font(PharosFont.caption)
+                    .foregroundStyle(PharosColor.textSecondary)
 
-                let total = Double(max(1, prof.totalPhysicalBytes))
-                VStack(spacing: 6) {
+                PharosListDivider()
+
+                VStack(spacing: PharosSpacing.s) {
                     ForEach(prof.tableBreakdown, id: \.name) { tbl in
-                        HStack(spacing: 10) {
-                            Text(tbl.name)
-                                .font(PharosFont.technical)
-                                .frame(width: 150, alignment: .leading)
-                                .lineLimit(1)
-
-                            if tbl.isBloatCandidate {
-                                HStack(spacing: 3) {
-                                    Image(systemName: "flame.fill").font(.system(size: 8))
-                                    Text(l10n.agentBloatCandidateBadge).font(.system(size: 9, weight: .bold))
+                        HStack(spacing: PharosSpacing.m) {
+                            HStack(spacing: PharosSpacing.xs + 2) {
+                                Text(tbl.name)
+                                    .font(PharosFont.technical)
+                                    .foregroundStyle(PharosColor.textPrimary)
+                                    .lineLimit(1)
+                                if tbl.isBloatCandidate {
+                                    PharosTag(l10n.agentBloatCandidateBadge, systemImage: "flame.fill", tint: PharosColor.error)
                                 }
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(PharosColor.error.opacity(0.12)))
-                                .foregroundStyle(PharosColor.error)
                             }
+                            .frame(width: 190, alignment: .leading)
 
-                            Spacer()
+                            GeometryReader { geo in
+                                let fraction = min(1.0, Double(tbl.payloadBytes) / total)
+                                ZStack(alignment: .leading) {
+                                    Capsule(style: .continuous)
+                                        .fill(PharosColor.fill)
+                                    Capsule(style: .continuous)
+                                        .fill(tbl.isBloatCandidate ? PharosColor.error.opacity(0.75) : normalBarColor)
+                                        .frame(width: max(4, geo.size.width * fraction))
+                                }
+                            }
+                            .frame(height: 6)
 
                             Text("\(tbl.rowCount) \(l10n.agentTableRows)")
                                 .font(PharosFont.captionDigits)
                                 .foregroundStyle(PharosColor.textTertiary)
-                                .frame(width: 90, alignment: .trailing)
-
-                            // Visual bar
-                            GeometryReader { geo in
-                                let fraction = min(1.0, Double(tbl.payloadBytes) / total)
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(Color.primary.opacity(0.04))
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(tbl.isBloatCandidate ? PharosColor.error.opacity(0.8) : PharosColor.accent.opacity(0.6))
-                                        .frame(width: max(2, geo.size.width * fraction))
-                                }
-                            }
-                            .frame(width: 120, height: 8)
+                                .frame(width: 78, alignment: .trailing)
 
                             Text(ByteFormat.disk(tbl.payloadBytes))
-                                .font(.system(size: 11, weight: .bold).monospacedDigit())
-                                .frame(width: 70, alignment: .trailing)
+                                .font(PharosFont.captionDigits.weight(.semibold))
+                                .foregroundStyle(PharosColor.textPrimary)
+                                .frame(width: 68, alignment: .trailing)
 
                             Text("\(String(format: "%.1f", tbl.percentage))%")
                                 .font(PharosFont.captionDigits)
                                 .foregroundStyle(PharosColor.textTertiary)
                                 .frame(width: 44, alignment: .trailing)
                         }
-                        .padding(.vertical, 2)
                     }
                 }
             }
@@ -400,12 +335,9 @@ struct AgentOptimizationView: View {
     // MARK: - Compaction Options & Level Selector
 
     private func compactionOptionsSection(_ prof: AgentDatabaseProfile) -> some View {
-        PharosCard {
+        PharosSection(title: l10n.agentCompactionTitle, systemImage: "slider.horizontal.3") {
             VStack(alignment: .leading, spacing: PharosSpacing.m) {
-                Label(l10n.agentCompactionTitle, systemImage: "slider.horizontal.3")
-                    .font(PharosFont.rowLabel)
-
-                VStack(spacing: 8) {
+                VStack(spacing: PharosSpacing.s) {
                     levelCard(
                         level: .level1StreamEvents,
                         title: l10n.agentCompactionLevel1,
@@ -424,9 +356,9 @@ struct AgentOptimizationView: View {
                     )
                 }
 
-                Divider()
+                PharosListDivider()
 
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: PharosSpacing.s) {
                     Toggle(isOn: $autoBackup) {
                         Text(l10n.agentOptionPreflightBackup)
                             .font(PharosFont.caption)
@@ -445,26 +377,23 @@ struct AgentOptimizationView: View {
 
     private func levelCard(level: CompactionLevel, title: String, desc: String, isRecommended: Bool = false) -> some View {
         let isSelected = selectedLevel == level
+        let shape = RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
         return Button {
             selectedLevel = level
         } label: {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: PharosSpacing.s + 2) {
                 Image(systemName: isSelected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 14))
-                    .foregroundStyle(isSelected ? PharosColor.accent : PharosColor.textTertiary)
+                    .foregroundStyle(isSelected ? PharosColor.textPrimary : PharosColor.textTertiary)
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: PharosSpacing.s) {
                         Text(title)
                             .font(PharosFont.rowLabel)
                             .foregroundStyle(isSelected ? PharosColor.textPrimary : PharosColor.textSecondary)
                         if isRecommended {
-                            Text("RECOMMENDED")
-                                .font(.system(size: 8.5, weight: .bold))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Capsule().fill(PharosColor.accent.opacity(0.15)))
-                                .foregroundStyle(PharosColor.accent)
+                            PharosTag(l10n.recommendedTag)
                         }
                     }
                     Text(desc)
@@ -474,10 +403,10 @@ struct AgentOptimizationView: View {
                 }
                 Spacer()
             }
-            .padding(10)
-            .background(RoundedRectangle(cornerRadius: 6).fill(isSelected ? PharosColor.accent.opacity(0.06) : Color.primary.opacity(0.02)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSelected ? PharosColor.accent.opacity(0.4) : Color.clear, lineWidth: 1))
-            .contentShape(Rectangle())
+            .padding(PharosSpacing.m)
+            .background(shape.fill(isSelected ? PharosColor.fill : PharosColor.surfaceSecondary))
+            .overlay(shape.strokeBorder(isSelected ? PharosColor.textPrimary.opacity(0.28) : PharosColor.separator.opacity(0.3), lineWidth: isSelected ? 1 : 0.5))
+            .contentShape(shape)
         }
         .buttonStyle(.plain)
     }
@@ -485,25 +414,19 @@ struct AgentOptimizationView: View {
     // MARK: - Backups Section
 
     private var backupsSection: some View {
-        PharosCard {
-            VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                HStack {
-                    Label(l10n.agentBackupsListTitle, systemImage: "clock.arrow.circlepath")
-                        .font(PharosFont.rowLabel)
-                    Spacer()
-                    Text(l10n.retainLatestRestorePoints)
-                        .font(PharosFont.caption)
-                        .foregroundStyle(PharosColor.textTertiary)
-                }
-
-                Divider()
-
-                ForEach(store.backupsForOptimizing, id: \.backupPath) { bk in
-                    HStack(spacing: 10) {
+        PharosSection(title: l10n.agentBackupsListTitle, systemImage: "clock.arrow.circlepath") {
+            Text(l10n.retainLatestRestorePoints)
+                .font(PharosFont.caption)
+                .foregroundStyle(PharosColor.textTertiary)
+        } content: {
+            VStack(spacing: 0) {
+                ForEach(Array(store.backupsForOptimizing.enumerated()), id: \.element.backupPath) { index, bk in
+                    if index > 0 { PharosListDivider() }
+                    HStack(spacing: PharosSpacing.m) {
                         Image(systemName: "shield.lefthalf.filled")
                             .font(.system(size: 13))
-                            .foregroundStyle(PharosColor.accent)
-                        VStack(alignment: .leading, spacing: 1) {
+                            .foregroundStyle(PharosColor.textSecondary)
+                        VStack(alignment: .leading, spacing: 2) {
                             Text((bk.backupPath as NSString).lastPathComponent)
                                 .font(PharosFont.technical)
                                 .lineLimit(1)
@@ -515,15 +438,14 @@ struct AgentOptimizationView: View {
                         Text(ByteFormat.disk(bk.fileSizeBytes))
                             .font(PharosFont.captionDigits)
                             .foregroundStyle(PharosColor.textSecondary)
-                        Button(l10n.agentRestoreBackupButton) {
+                        PharosActionButton(l10n.agentRestoreBackupButton) {
                             restoreTargetBackup = bk
                             showRestoreAlert = true
                         }
-                        .buttonStyle(.bordered)
                         .controlSize(.small)
                         .disabled(exclusivity.isRunning || isCompacting)
                     }
-                    .padding(.vertical, 3)
+                    .padding(.vertical, PharosSpacing.s)
                 }
             }
         }
@@ -532,40 +454,33 @@ struct AgentOptimizationView: View {
     // MARK: - Top Heavy Sessions Section
 
     private func topSessionsSection(_ prof: AgentDatabaseProfile) -> some View {
-        PharosCard {
-            VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                HStack {
-                    Label(l10n.agentTopHeavySessions, systemImage: "chart.bar.doc.horizontal")
-                        .font(PharosFont.rowLabel)
-                    Spacer()
-                    Button(l10n.agentExportAllMarkdown) {
-                        store.exportAllSessionsMarkdown(entry: entry)
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-
-                Divider()
-
-                ForEach(prof.topHeavySessions, id: \.id) { s in
-                    HStack(spacing: 8) {
+        PharosSection(title: l10n.agentTopHeavySessions, systemImage: "bubble.left.and.text.bubble.right") {
+            PharosActionButton(l10n.agentExportAllMarkdown, systemImage: "square.and.arrow.up") {
+                store.exportAllSessionsMarkdown(entry: entry)
+            }
+            .controlSize(.small)
+        } content: {
+            VStack(spacing: 0) {
+                ForEach(Array(prof.topHeavySessions.enumerated()), id: \.element.id) { index, s in
+                    if index > 0 { PharosListDivider() }
+                    HStack(spacing: PharosSpacing.s) {
                         Text(s.title.isEmpty ? s.id : s.title)
-                            .font(PharosFont.caption)
+                            .font(PharosFont.caption.weight(.medium))
+                            .foregroundStyle(PharosColor.textPrimary)
                             .lineLimit(1)
                         Spacer()
                         Text(l10n.agentMessages(s.messageCount))
                             .font(PharosFont.captionDigits)
                             .foregroundStyle(PharosColor.textTertiary)
                         Text(ByteFormat.disk(s.sizeBytes))
-                            .font(.system(size: 11, weight: .bold).monospacedDigit())
-                            .frame(width: 60, alignment: .trailing)
-                        Button(l10n.agentExportMarkdown) {
+                            .font(PharosFont.captionDigits.weight(.semibold))
+                            .frame(width: 66, alignment: .trailing)
+                        PharosActionButton(l10n.agentExportMarkdown) {
                             store.exportSessionMarkdown(entry: entry, sessionId: s.id, defaultTitle: s.title)
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, PharosSpacing.s)
                 }
             }
         }
@@ -575,56 +490,45 @@ struct AgentOptimizationView: View {
 
     private var bottomActionBar: some View {
         HStack(spacing: PharosSpacing.m) {
-            Button(l10n.back) {
+            PharosActionButton(l10n.back) {
                 dismiss()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.regular)
 
             Spacer()
 
             if entry.isEncrypted {
-                Button {
+                PharosActionButton(l10n.backupDatabase, systemImage: "arrow.down.doc", role: .primary) {
                     store.backupEntry(entry)
-                } label: {
-                    Label(l10n.backupDatabase, systemImage: "arrow.down.doc")
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
             } else if isCompacting {
-                HStack(spacing: 8) {
+                HStack(spacing: PharosSpacing.s) {
                     ProgressView().controlSize(.small)
                     Text(l10n.agentCompacting)
                         .font(PharosFont.caption)
                         .foregroundStyle(PharosColor.textSecondary)
                 }
             } else {
-                Button {
+                PharosActionButton(l10n.agentStartCompaction, systemImage: "sparkles", role: .primary) {
                     showConfirmAlert = true
-                } label: {
-                    Label(l10n.agentStartCompaction, systemImage: "sparkles")
-                        .font(PharosFont.rowLabel)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
                 .disabled(exclusivity.isRunning || isProfiling)
                 .help(exclusivity.isRunning ? l10n.agentEditorRunningWarning : "")
             }
         }
-        .padding(.horizontal, PharosSpacing.l)
+        .padding(.horizontal, PharosSpacing.xl)
         .padding(.vertical, PharosSpacing.m)
     }
 
     // MARK: - Placeholders & Special States
 
     private var encryptedDatabaseView: some View {
-        VStack(spacing: PharosSpacing.m) {
+        VStack(spacing: PharosSpacing.l) {
             PharosCard {
                 VStack(alignment: .leading, spacing: PharosSpacing.m) {
-                    HStack(alignment: .top, spacing: 14) {
-                        Image(systemName: "lock.shield.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(Color.purple)
+                    HStack(alignment: .top, spacing: PharosSpacing.m) {
+                        Image(systemName: "lock.shield")
+                            .font(.system(size: 28, weight: .light))
+                            .foregroundStyle(PharosColor.textSecondary)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(l10n.agentDbEncryptedTitle(for: entry.editor))
                                 .font(PharosFont.sectionTitle)
@@ -635,7 +539,7 @@ struct AgentOptimizationView: View {
                         }
                     }
 
-                    Divider()
+                    PharosListDivider()
 
                     HStack(spacing: PharosSpacing.l) {
                         metricItem(
@@ -648,26 +552,23 @@ struct AgentOptimizationView: View {
                             title: l10n.conversationsInDb,
                             value: "\(entry.conversationCount)",
                             sub: l10n.sidecarSynced,
-                            icon: "bubble.left.and.bubble.right.fill"
+                            icon: "bubble.left.and.bubble.right"
                         )
                         metricItem(
                             title: l10n.cipherAlgorithm,
                             value: "SQLCipher",
                             sub: "AES-256-CBC",
-                            icon: "key.fill"
+                            icon: "key"
                         )
                     }
 
-                    HStack(spacing: 10) {
-                        Button {
+                    HStack(spacing: PharosSpacing.s) {
+                        PharosActionButton(l10n.backupDatabase, systemImage: "arrow.down.doc", role: .primary) {
                             store.backupEntry(entry)
-                        } label: {
-                            Label(l10n.backupDatabase, systemImage: "arrow.down.doc")
                         }
-                        .buttonStyle(.borderedProminent)
                         .controlSize(.small)
 
-                        IconButton(systemImage: "folder", help: l10n.revealInFinder) {
+                        PharosIconButton(systemImage: "folder", help: l10n.revealInFinder, variant: .filled, size: 26) {
                             store.revealInFinder(entry)
                         }
                     }
@@ -675,15 +576,13 @@ struct AgentOptimizationView: View {
             }
 
             if !entry.conversations.isEmpty {
-                PharosCard {
-                    VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                        Label(l10n.loadedConversations, systemImage: "list.bullet")
-                            .font(PharosFont.rowLabel)
-                        Divider()
-                        ForEach(entry.conversations.prefix(15), id: \.id) { conv in
-                            HStack(spacing: 8) {
+                PharosSection(title: l10n.loadedConversations, systemImage: "bubble.left.and.text.bubble.right") {
+                    VStack(spacing: 0) {
+                        ForEach(Array(entry.conversations.prefix(15).enumerated()), id: \.element.id) { index, conv in
+                            if index > 0 { PharosListDivider() }
+                            HStack(spacing: PharosSpacing.s) {
                                 Text(conv.title)
-                                    .font(PharosFont.caption)
+                                    .font(PharosFont.caption.weight(.medium))
                                     .lineLimit(1)
                                 Spacer()
                                 if let n = conv.messageCount {
@@ -697,7 +596,7 @@ struct AgentOptimizationView: View {
                                         .foregroundStyle(PharosColor.textTertiary)
                                 }
                             }
-                            .padding(.vertical, 2)
+                            .padding(.vertical, PharosSpacing.s)
                         }
                     }
                 }
@@ -706,20 +605,26 @@ struct AgentOptimizationView: View {
     }
 
     private var loadingProfileView: some View {
-        HStack(spacing: 10) {
-            ProgressView().controlSize(.small)
-            Text(l10n.loading).font(PharosFont.caption).foregroundStyle(.secondary)
+        PharosCard {
+            HStack(spacing: PharosSpacing.s) {
+                ProgressView().controlSize(.small)
+                Text(l10n.loading)
+                    .font(PharosFont.caption)
+                    .foregroundStyle(PharosColor.textSecondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 180)
         }
-        .frame(maxWidth: .infinity, minHeight: 200)
     }
 
     private var profileFailedView: some View {
-        ContentUnavailableView(
-            l10n.unableToProfileDb,
-            systemImage: "exclamationmark.triangle",
-            description: Text(l10n.invalidSqliteFileDesc)
-        )
-        .frame(maxWidth: .infinity, minHeight: 200)
+        PharosCard {
+            PharosEmptyState(
+                title: l10n.unableToProfileDb,
+                systemImage: "exclamationmark.triangle",
+                message: l10n.invalidSqliteFileDesc,
+                tint: PharosColor.warning
+            )
+        }
     }
 }
 
@@ -735,8 +640,10 @@ struct AgentRelocationView: View {
         VStack(spacing: 0) {
             HStack(spacing: PharosSpacing.m) {
                 Image(systemName: "arrow.triangle.branch")
-                    .font(.system(size: 24))
-                    .foregroundStyle(PharosColor.accent)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(PharosColor.textSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(PharosColor.fill))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l10n.agentProjectRelocation)
                         .font(PharosFont.sectionTitle)
@@ -745,27 +652,25 @@ struct AgentRelocationView: View {
                         .foregroundStyle(PharosColor.textSecondary)
                 }
                 Spacer()
-                IconButton(systemImage: "xmark", help: l10n.back) {
+                PharosCloseButton(help: l10n.back, size: 24) {
                     dismiss()
                 }
             }
-            .padding(.horizontal, PharosSpacing.l)
-            .padding(.vertical, PharosSpacing.m)
+            .padding(.horizontal, PharosSpacing.xl)
+            .padding(.vertical, PharosSpacing.m + 2)
 
-            Divider()
+            PharosListDivider()
 
             ScrollView {
                 VStack(alignment: .leading, spacing: PharosSpacing.m) {
                     if store.missingProjects.isEmpty {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(PharosColor.success)
-                            Text(l10n.agentNoMissingProjects)
-                                .font(PharosFont.caption)
-                                .foregroundStyle(PharosColor.textSecondary)
+                        PharosCard {
+                            PharosEmptyState(
+                                title: l10n.agentNoMissingProjects,
+                                systemImage: "checkmark.circle",
+                                tint: PharosColor.success
+                            )
                         }
-                        .padding(PharosSpacing.l)
-                        .frame(maxWidth: .infinity, alignment: .center)
                     } else {
                         Text(l10n.agentMissingProjectsFound(store.missingProjects.count))
                             .font(PharosFont.rowLabel)
@@ -776,55 +681,51 @@ struct AgentRelocationView: View {
                         }
                     }
                 }
-                .padding(PharosSpacing.l)
+                .padding(PharosSpacing.xl)
                 .pharosSlimScroller()
             }
 
-            Divider()
+            PharosListDivider()
 
             HStack {
                 Spacer()
-                Button(l10n.back) {
+                PharosActionButton(l10n.back) {
                     dismiss()
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.regular)
             }
-            .padding(.horizontal, PharosSpacing.l)
+            .padding(.horizontal, PharosSpacing.xl)
             .padding(.vertical, PharosSpacing.m)
         }
         .frame(minWidth: 620, minHeight: 400)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(PharosColor.windowGradient)
     }
 
     private func missingProjectCard(_ proj: MissingProjectItem) -> some View {
         PharosCard {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(proj.originalDirectory)
-                            .font(PharosFont.technical)
-                            .foregroundStyle(PharosColor.error)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        HStack(spacing: 8) {
-                            Text(l10n.agentSessions(proj.sessionCount))
+            HStack(spacing: PharosSpacing.m) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(proj.originalDirectory)
+                        .font(PharosFont.technical)
+                        .foregroundStyle(PharosColor.error)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    HStack(spacing: PharosSpacing.s) {
+                        Text(l10n.agentSessions(proj.sessionCount))
+                            .font(PharosFont.caption)
+                            .foregroundStyle(PharosColor.textTertiary)
+                        if let act = proj.lastActiveDate {
+                            Text("·").foregroundStyle(PharosColor.textTertiary)
+                            Text("\(l10n.agentLastActive): \(Format.relativeAge(act))")
                                 .font(PharosFont.caption)
                                 .foregroundStyle(PharosColor.textTertiary)
-                            if let act = proj.lastActiveDate {
-                                Text("\(l10n.agentLastActive): \(Format.relativeAge(act))")
-                                    .font(PharosFont.caption)
-                                    .foregroundStyle(PharosColor.textTertiary)
-                            }
                         }
                     }
-                    Spacer()
-                    Button(l10n.agentSelectNewProjectFolder) {
-                        chooseAndRemap(proj)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
+                Spacer()
+                PharosActionButton(l10n.agentSelectNewProjectFolder, role: .primary) {
+                    chooseAndRemap(proj)
+                }
+                .controlSize(.small)
             }
         }
     }

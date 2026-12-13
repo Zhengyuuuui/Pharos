@@ -548,3 +548,138 @@ func testIncrementalAgentScanning() {
     expectEq(fullEntries.count, 1, "Full scan returned 1 database")
     expectEq(fullEntries.first?.conversationCount, 2, "Full scan parsed all conversations without cache")
 }
+
+func testAgentStorageTreemap() {
+    let summaries = [
+        AgentEditorSummary(
+            editor: .cursor, totalBytes: 600, databaseCount: 4, conversationCount: 20,
+            workspaceBytes: 400, globalBytes: 150, cacheBytes: 50, orphanedCount: 1, lastModified: nil
+        ),
+        AgentEditorSummary(
+            editor: .antigravity, totalBytes: 300, databaseCount: 2, conversationCount: 12,
+            workspaceBytes: 200, globalBytes: 100, cacheBytes: 0, orphanedCount: 0, lastModified: nil
+        ),
+        AgentEditorSummary(
+            editor: .trae, totalBytes: 100, databaseCount: 1, conversationCount: 3,
+            workspaceBytes: 0, globalBytes: 80, cacheBytes: 20, orphanedCount: 0, lastModified: nil
+        ),
+        AgentEditorSummary(
+            editor: .zed, totalBytes: 0, databaseCount: 1, conversationCount: 0,
+            workspaceBytes: 0, globalBytes: 0, cacheBytes: 0, orphanedCount: 0, lastModified: nil
+        )
+    ]
+
+    let bounds = CGRect(x: 0, y: 0, width: 400, height: 200)
+    let tiles = AgentStorageTreemap.tiles(for: summaries, in: bounds)
+    expectEq(tiles.count, 3, "zero-byte summaries excluded from treemap tiles")
+    expectEq(tiles.map(\.summary.editor), [.cursor, .antigravity, .trae], "tiles ordered descending by bytes")
+
+    let totalArea = tiles.reduce(0.0) { $0 + Double($1.frame.width * $1.frame.height) }
+    expect(abs(totalArea - 80_000.0) < 0.01, "tiles cover full bounds area")
+    for i in 0..<tiles.count {
+        expect(bounds.contains(tiles[i].frame), "tile \(i) stays within bounds")
+        for j in (i + 1)..<tiles.count {
+            let intersection = tiles[i].frame.intersection(tiles[j].frame)
+            expect(intersection.isNull || intersection.width < 0.001 || intersection.height < 0.001, "tiles \(i) and \(j) do not overlap")
+        }
+    }
+
+    let totals = AgentStorageTreemap.scopeTotals(for: summaries)
+    expectEq(totals.workspaceBytes, 600, "scope totals workspace")
+    expectEq(totals.globalBytes, 330, "scope totals global")
+    expectEq(totals.cacheBytes, 70, "scope totals cache")
+    expectEq(totals.totalBytes, 1000, "scope totals sum")
+
+    // Archive tier partitioning (Option C: Spotlights + Attention + Compact)
+    let now = Date()
+    func makeEntry(_ id: String, bytes: UInt64, orphaned: Bool = false) -> AgentDatabaseEntry {
+        AgentDatabaseEntry(
+            id: id, editor: .cursor, scope: .workspace,
+            filePath: "/tmp/\(id)/state.vscdb", fileName: "state.vscdb",
+            storageDirectory: "/tmp/\(id)", fileSizeBytes: bytes,
+            lastModified: now, workspacePath: "/tmp/\(id)", workspaceName: id,
+            isOrphaned: orphaned, conversationCount: 0, conversations: []
+        )
+    }
+    let dbEntries = [
+        makeEntry("giant", bytes: 500_000_000),
+        makeEntry("second", bytes: 120_000_000),
+        makeEntry("orphan", bytes: 4_000_000, orphaned: true),
+        makeEntry("bloated3", bytes: 110_000_000),
+        makeEntry("tiny1", bytes: 12_000),
+        makeEntry("tiny2", bytes: 8_000)
+    ]
+    let part = AgentArchiveTiers.partition(dbEntries)
+    expectEq(part.spotlights.map(\.id), ["giant", "second"], "top two heavy entries spotlighted")
+    expectEq(part.attention.map(\.id), ["orphan", "bloated3"], "orphaned and >=100MB entries routed to attention")
+    expectEq(part.compact.map(\.id), ["tiny1", "tiny2"], "small healthy entries routed to compact shelf")
+
+    // Chronological timeline bucketing
+    let cal = Calendar(identifier: .gregorian)
+    let refNow = cal.date(from: DateComponents(year: 2026, month: 6, day: 20, hour: 15))!
+    func makeRef(_ id: String, daysAgo: Int?) -> AgentConversationRef {
+        let d = daysAgo.flatMap { cal.date(byAdding: .day, value: -$0, to: refNow) }
+        return AgentConversationRef(
+            conversation: AgentConversationSummary(id: id, title: id, updatedAt: d),
+            entryId: "e1", databaseName: "db", databasePath: "/tmp/db", scope: .workspace
+        )
+    }
+    let timeline = AgentConversationTimeline.group(
+        [makeRef("a", daysAgo: 0), makeRef("b", daysAgo: 3), makeRef("c", daysAgo: 15), makeRef("d", daysAgo: 90), makeRef("e", daysAgo: nil)],
+        now: refNow,
+        calendar: cal
+    )
+    expectEq(timeline.map(\.bucket), [.today, .pastWeek, .thisMonth, .earlier], "timeline buckets ordered chronologically")
+    expectEq(timeline[0].items.map(\.conversation.id), ["a"], "today bucket")
+    expectEq(timeline[1].items.map(\.conversation.id), ["b"], "past week bucket")
+    expectEq(timeline[2].items.map(\.conversation.id), ["c"], "this month bucket")
+    expectEq(timeline[3].items.map(\.conversation.id), ["d", "e"], "earlier + undated bucket")
+
+    // Unified interlocking proportional Bento layout planner
+    let fracs = AgentBentoLayout.normalizedFractions(for: [900, 100, 1], minFraction: 0.24)
+    expectEq(fracs.count, 3, "three normalized fractions")
+    expect(abs(fracs.reduce(0, +) - 1.0) < 0.001, "fractions sum to 1.0")
+    expect(fracs[0] > fracs[1] && fracs[1] >= fracs[2], "larger weights receive wider columns")
+    expect(fracs[2] >= 0.239, "smallest column respects readability floor")
+
+    let tenEntries = (0..<10).map { idx in
+        makeEntry("db-\(idx)", bytes: UInt64(10 - idx) * 10_000_000)
+    }
+    let bentoRows = AgentBentoLayout.plan(tenEntries, weightOf: \.fileSizeBytes)
+    expectEq(bentoRows.count, 3, "10 items pack into 1 interlocking hero + 1 weighted row + 1 compact row")
+    if case .interlockingHero(let lead, let tr, let br, let leadFrac) = bentoRows[0] {
+        expectEq(lead.id, "db-0", "interlocking hero lead is #1")
+        expectEq(tr.id, "db-1", "interlocking top-right is #2")
+        expectEq(br.id, "db-2", "interlocking bottom-right is #3")
+        expect(leadFrac >= 0.52 && leadFrac <= 0.64, "lead fraction stays in balanced range")
+    } else {
+        expect(false, "expected interlockingHero as first row")
+    }
+    if case .weightedRow(let weighted) = bentoRows[1] {
+        expectEq(weighted.map(\.id), ["db-3", "db-4", "db-5"], "second row holds items #4..#6")
+    } else {
+        expect(false, "expected weightedRow as second row")
+    }
+    if case .compactRow(let compact) = bentoRows[2] {
+        expectEq(compact.map(\.id), ["db-6", "db-7", "db-8", "db-9"], "third row holds compact tiles #7..#10")
+    } else {
+        expect(false, "expected compactRow as third row")
+    }
+
+    // Perceptual storage-to-depth mapper (AgentStorageDepth)
+    let maxGiant: UInt64 = 7_500_000_000
+    let dGiant = AgentStorageDepth.intensity(bytes: maxGiant, maxBytes: maxGiant)
+    let d420M = AgentStorageDepth.intensity(bytes: 420_000_000, maxBytes: maxGiant)
+    let d20M = AgentStorageDepth.intensity(bytes: 20_000_000, maxBytes: maxGiant)
+    let d100K = AgentStorageDepth.intensity(bytes: 100_000, maxBytes: maxGiant)
+    let dZero = AgentStorageDepth.intensity(bytes: 0, maxBytes: maxGiant)
+    expect(abs(dGiant - 1.0) < 0.001, "largest multi-GB archive reaches full depth 1.0")
+    expect(dGiant > d420M && d420M > d20M && d20M > d100K && d100K > dZero, "depth strictly monotonic with size")
+    expectEq(dZero, 0.0, "zero-byte database maps to 0.0 depth")
+    expect(d420M > 0.65 && d420M < 0.85, "420MB peer stays visibly shaded rather than flattened by 7.5GB giant")
+
+    let dTinyMax = AgentStorageDepth.intensity(bytes: 120_000, maxBytes: 120_000)
+    let dTinyHalf = AgentStorageDepth.intensity(bytes: 40_000, maxBytes: 120_000)
+    expect(dTinyMax <= 0.40 && dTinyMax >= 0.34, "all-KB set stays gently shaded instead of full obsidian")
+    expect(dTinyMax > dTinyHalf && dTinyHalf > 0, "all-KB set still preserves relative depth ordering")
+}

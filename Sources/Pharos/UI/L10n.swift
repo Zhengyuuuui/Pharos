@@ -1806,6 +1806,39 @@ final class L10n: ObservableObject {
     var agentConvId: String { en ? "Session ID" : "会话 ID" }
     var agentConvNoMatch: String { en ? "No conversations match." : "没有匹配的对话。" }
     var agentLastActive: String { en ? "Last active" : "最近活动" }
+    func agentHudDbsAndSessions(_ dbs: Int, _ sessions: Int) -> String {
+        en ? "\(dbs) DBs · \(sessions) chats" : "\(dbs) 库 · \(sessions) 对话"
+    }
+    func agentHudOrphaned(_ count: Int, size: String) -> String {
+        en ? "\(count) orphaned · \(size)" : "\(count) 处残留 · \(size)"
+    }
+    var agentMosaicByEditor: String { en ? "By Editor" : "按编辑器" }
+    var agentMosaicByScope: String { en ? "By Type" : "按类型" }
+    var agentInspectSessions: String { en ? "Sessions" : "会话" }
+    var agentHideSessions: String { en ? "Hide" : "收起" }
+    var agentMetadataDetails: String { en ? "Metadata" : "元数据" }
+    var agentPrimaryArchiveLabel: String { en ? "Primary Archive" : "主要存储" }
+    var agentOpenArchive: String { en ? "Open Archive" : "进入档案" }
+    func agentOtherEditorsHeader(_ n: Int) -> String { en ? "More Editors (\(n))" : "其余编辑器（\(n)）" }
+    var agentFocusSpotlightHeader: String { en ? "Primary Storage" : "重点占用" }
+    func agentAttentionHeader(_ n: Int) -> String { en ? "Needs Attention (\(n))" : "建议关注（\(n)）" }
+    func agentCompactWorkspacesHeader(_ n: Int) -> String { en ? "Lightweight Archives (\(n))" : "轻量工作区档案（\(n)）" }
+    func agentExpandRemainingWorkspaces(_ n: Int) -> String { en ? "Show \(n) more" : "展开其余 \(n) 个" }
+    var agentCollapseWorkspaces: String { en ? "Show less" : "收起" }
+    var agentRecentSessionsPeek: String { en ? "Recent Sessions" : "最近对话" }
+    func agentTimelineBucket(_ bucket: AgentConversationTimeline.Bucket) -> String {
+        switch bucket {
+        case .today: return en ? "Today" : "今天"
+        case .pastWeek: return en ? "Past 7 Days" : "近 7 天"
+        case .thisMonth: return en ? "Past 30 Days" : "近 30 天"
+        case .earlier: return en ? "Earlier" : "更早"
+        }
+    }
+    func agentCompactionPrunedDetail(_ count: Int64, duration: Double) -> String {
+        let secs = String(format: "%.2f", duration)
+        return en ? "Pruned \(count) redundant rows in \(secs)s and completed native VACUUM."
+                  : "共清理 \(count) 条冗余记录，耗时 \(secs) 秒，已完成原生 VACUUM 收缩。"
+    }
 
     // MARK: - AI Agent Storage Profiling & Compaction
     var agentHealthScore: String { en ? "Health Score" : "健康评分" }

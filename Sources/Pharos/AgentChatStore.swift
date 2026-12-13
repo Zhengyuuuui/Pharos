@@ -25,14 +25,20 @@ final class AgentChatStore: ObservableObject {
     private var summaryByEditor: [AgentEditorKind: AgentEditorSummary] = [:]
 
     @Published private(set) var isScanning = false
+    private var suppressFilterRecompute = false
+    private var installedCache: [AgentEditorKind: Bool] = [:]
+    private var knownPathsCache: [AgentEditorKind: [AgentKnownPath]] = [:]
+
     @Published var selectedEditor: AgentEditorKind? = nil {
         didSet {
-            guard selectedEditor != oldValue else { return }
+            guard selectedEditor != oldValue, !suppressFilterRecompute else { return }
+            suppressFilterRecompute = true
             // Each page starts unfiltered; a leftover overview search would hide the editor's databases.
             detailSearch = ""
             searchQuery = ""
             selectedScope = nil
             showOnlyOrphaned = false
+            suppressFilterRecompute = false
             recomputeFiltered()
         }
     }
@@ -40,15 +46,51 @@ final class AgentChatStore: ObservableObject {
     @Published var selectedCustomAppPath: String? = nil
 
     func selectEditor(_ summary: AgentEditorSummary) {
+        suppressFilterRecompute = true
         selectedCustomName = summary.customEditorName
         selectedCustomAppPath = summary.customAppPath
+        detailSearch = ""
+        searchQuery = ""
+        selectedScope = nil
+        showOnlyOrphaned = false
         selectedEditor = summary.editor
+        suppressFilterRecompute = false
+        recomputeFiltered()
     }
 
     func resetSelection() {
+        suppressFilterRecompute = true
         selectedCustomName = nil
         selectedCustomAppPath = nil
+        detailSearch = ""
+        searchQuery = ""
+        selectedScope = nil
+        showOnlyOrphaned = false
         selectedEditor = nil
+        suppressFilterRecompute = false
+        recomputeFiltered()
+    }
+
+    func isInstalled(_ editor: AgentEditorKind, customAppPath: String? = nil) -> Bool {
+        if editor == .custom {
+            guard let customAppPath else { return false }
+            return FileManager.default.fileExists(atPath: customAppPath)
+        }
+        if let cached = installedCache[editor] {
+            return cached
+        }
+        let installed = editor.isAppInstalled
+        installedCache[editor] = installed
+        return installed
+    }
+
+    func cachedKnownStoragePaths(for editor: AgentEditorKind) -> [AgentKnownPath] {
+        if let cached = knownPathsCache[editor] {
+            return cached
+        }
+        let paths = editor.knownStoragePaths()
+        knownPathsCache[editor] = paths
+        return paths
     }
 
     private let customAppPathsKey = "customAgentAppPaths"
@@ -62,17 +104,17 @@ final class AgentChatStore: ObservableObject {
     }
 
     @Published var selectedScope: AgentDatabaseScope? = nil {
-        didSet { recomputeFiltered() }
+        didSet { if !suppressFilterRecompute { recomputeFiltered() } }
     }
     @Published var showOnlyOrphaned = false {
-        didSet { recomputeFiltered() }
+        didSet { if !suppressFilterRecompute { recomputeFiltered() } }
     }
     @Published var searchQuery = "" {
-        didSet { recomputeFiltered() }
+        didSet { if !suppressFilterRecompute { recomputeFiltered() } }
     }
     @Published var detailSearch = ""
     @Published var sortOrder: AgentChatSortOrder = .sizeDesc {
-        didSet { recomputeFiltered() }
+        didSet { if !suppressFilterRecompute { recomputeFiltered() } }
     }
     /// Overview: cross-editor results (only shown while searching / filtering).
     /// Detail: databases of the selected editor.
@@ -221,7 +263,7 @@ final class AgentChatStore: ObservableObject {
         let known = entry.editor == .custom ? [
             AgentKnownPath(label: entry.workspaceName, fullPath: entry.filePath, scope: entry.scope),
             AgentKnownPath(label: entry.workspaceName, fullPath: entry.storageDirectory, scope: entry.scope, isDirectory: true)
-        ] : entry.editor.knownStoragePaths()
+        ] : cachedKnownStoragePaths(for: entry.editor)
         let running = entry.editor == .custom ? isCustomAppRunning(appPath: entry.customAppPath) : isEditorRunning(entry.editor)
         return AgentDeletePolicy.evaluate(entry, knownPaths: known, appRunning: running)
     }
@@ -239,6 +281,8 @@ final class AgentChatStore: ObservableObject {
         guard !isScanning else { return }
         isScanning = true
         hasScanned = true
+        installedCache.removeAll()
+        knownPathsCache.removeAll()
         let paths = customAppPaths
         let previous = (forceFull || isHeavyCacheReleased) ? [] : entries
         isHeavyCacheReleased = false

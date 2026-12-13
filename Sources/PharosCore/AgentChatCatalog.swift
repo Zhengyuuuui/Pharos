@@ -1,7 +1,7 @@
 import Foundation
 
 /// Per-editor rollup of detected databases, computed once per scan instead of on every render.
-public struct AgentEditorSummary: Identifiable, Equatable {
+public struct AgentEditorSummary: Identifiable, Equatable, Sendable {
     public let editor: AgentEditorKind
     public let customEditorName: String?
     public let customAppPath: String?
