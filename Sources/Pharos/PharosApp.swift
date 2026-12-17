@@ -248,6 +248,21 @@ private final class PharosMainWindow: NSWindow {
     }
 }
 
+/// Spatial full-window ferry-ticket configuration card presentation state.
+enum BrowserTicketPresentation: Equatable, Identifiable {
+    case edit(presetId: String, isRunning: Bool)
+    case adoptRunning(ChromeInstance)
+    case create(browser: ChromiumBrowser)
+
+    var id: String {
+        switch self {
+        case .edit(let id, _): return "edit:\(id)"
+        case .adoptRunning(let inst): return "adopt:\(inst.id)"
+        case .create(let browser): return "create:\(browser.rawValue)"
+        }
+    }
+}
+
 /// Page-switch requests for an already-open main window (from the popover or internal navigation).
 @MainActor
 final class WindowRouter: ObservableObject {
@@ -255,6 +270,13 @@ final class WindowRouter: ObservableObject {
     @Published var request: MainWindowView.SidebarItem?
     @Published var cleanupTargetGroup: DiskCleaner.Group? = nil
     @Published var editingPresetId: String? = nil
+    @Published var browserTicketModal: BrowserTicketPresentation? = nil
+    @Published var browserTicketSourcePoint: CGPoint? = nil
+
+    func presentBrowserTicket(_ presentation: BrowserTicketPresentation, from sourcePoint: CGPoint? = nil) {
+        browserTicketSourcePoint = sourcePoint
+        browserTicketModal = presentation
+    }
 }
 
 

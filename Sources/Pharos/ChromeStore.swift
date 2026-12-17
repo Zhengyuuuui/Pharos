@@ -174,18 +174,47 @@ final class ChromeStore: ObservableObject {
         NSPasteboard.general.setString(ChromeInstances.shellCommand(config), forType: .string)
     }
 
-    @discardableResult
-    func addPreset(browser: ChromiumBrowser? = nil) -> String {
+    /// Builds an unsaved draft preset pre-populated with the next available debug port.
+    /// Does not mutate `presets` until the user explicitly confirms in the config card.
+    func makeDraftPreset(browser: ChromiumBrowser? = nil) -> ChromePreset {
         let b = browser ?? defaultBrowser
         let used = Set(presets.compactMap(\.config.debugPort))
         let port = (9222...9999).first { !used.contains(UInt16($0)) }.map(UInt16.init) ?? 9222
         let folder = b == .chrome ? "chrome" : b.rawValue.lowercased()
-        let preset = ChromePreset(name: "\(b.appName) \(port)", config: ChromeConfig(
-            browser: b, userDataDir: NSHomeDirectory() + "/\(folder)\(port)", debugPort: port,
-            extraFlags: ["--no-first-run", "--no-default-browser-check"]))
+        return ChromePreset(
+            name: "\(b.appName) \(port)",
+            config: ChromeConfig(
+                browser: b,
+                userDataDir: NSHomeDirectory() + "/\(folder)\(port)",
+                debugPort: port,
+                extraFlags: ["--no-first-run", "--no-default-browser-check"]
+            )
+        )
+    }
+
+    @discardableResult
+    func addPreset(browser: ChromiumBrowser? = nil) -> String {
+        let preset = makeDraftPreset(browser: browser)
         presets.append(preset)
         persist()
         return preset.id
+    }
+
+    /// Updates an existing preset or inserts a newly created draft preset.
+    func saveOrInsert(_ preset: ChromePreset) {
+        if let i = presets.firstIndex(where: { $0.id == preset.id }) {
+            presets[i] = preset
+        } else {
+            presets.append(preset)
+        }
+        let key = preset.config.profileKey
+        activeStrategies[key] = preset.config.proxyStrategy
+        if let node = preset.config.proxyNodeName {
+            activeNodes[key] = node
+        } else {
+            activeNodes.removeValue(forKey: key)
+        }
+        persist()
     }
 
     func update(_ preset: ChromePreset) {

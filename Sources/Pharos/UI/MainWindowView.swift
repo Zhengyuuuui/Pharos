@@ -127,6 +127,7 @@ struct MainWindowView: View {
                     reduceMotion ? nil : .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28),
                     value: selection
                 )
+                .allowsHitTesting(router.browserTicketModal == nil)
 
                 // 4. Bento Floating Notification Center Drawer (no arrowed popover; glides out next to sidebar header)
                 if showNotificationCenter {
@@ -171,6 +172,16 @@ struct MainWindowView: View {
             .animation(.spring(response: 0.32, dampingFraction: 0.84), value: showNotificationCenter)
             .padding(.horizontal, 10)
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .overlay {
+                if let presentation = router.browserTicketModal {
+                    BrowserTicketModalOverlay(
+                        presentation: presentation,
+                        sourcePoint: router.browserTicketSourcePoint,
+                        windowSize: proxy.size
+                    )
+                    .id(presentation.id)
+                }
+            }
         }
         .background(PharosColor.windowGradient)
         .ignoresSafeArea()

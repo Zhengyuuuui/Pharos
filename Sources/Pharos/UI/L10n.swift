@@ -650,6 +650,10 @@ final class L10n: ObservableObject {
     var ticketMemoryCaption: String { en ? "LOAD" : "内存" }
     var ticketStatusLive: String { en ? "UNDERWAY" : "航行中" }
     var ticketStatusStandby: String { en ? "DOCKED" : "待发" }
+    var ticketConfigTitle: String { en ? "Instance Configuration" : "端口与实例配置" }
+    var createInstanceAction: String { en ? "Create Instance" : "创建实例" }
+    var saveAsPresetAction: String { en ? "Save as Preset" : "保存为预设" }
+    var ticketNoPortLabel: String { en ? "CONFIG" : "配置" }
     var clashCoreOffline: String { en ? "Proxy Core Offline" : "代理内核未运行" }
     func browserChannelsSummary(running: Int, presets: Int) -> String {
         en ? "\(running) running · \(presets) saved" : "\(running) 运行中 · \(presets) 预设"

@@ -11,7 +11,6 @@ struct BrowserNetworkView: View {
     @ObservedObject private var chrome = ChromeStore.shared
     @ObservedObject private var l10n = L10n.shared
     @ObservedObject private var router = WindowRouter.shared
-    @State private var editingPresetId: String?
     /// nil = all browsers.
     @State private var filter: ChromiumBrowser?
 
@@ -23,14 +22,6 @@ struct BrowserNetworkView: View {
         let totalMemory = running.reduce(UInt64(0)) { $0 + $1.memoryBytes }
         let presetCount = entries.filter { $0.preset != nil }.count
         let showBrowserTag = activeFilter == nil && browsers.count > 1
-
-        let editingPresetBinding = Binding<ChromePreset?>(
-            get: {
-                guard let id = editingPresetId else { return nil }
-                return chrome.presets.first(where: { $0.id == id })
-            },
-            set: { editingPresetId = $0?.id }
-        )
 
         PharosPage {
             PharosPageHeader(title: l10n.browsersAndNetwork) {
@@ -80,29 +71,39 @@ struct BrowserNetworkView: View {
                 BrowserFerryTicketDeck(
                     entries: entries,
                     showBrowserTag: showBrowserTag,
-                    onEdit: { id in editingPresetId = id }
+                    onOpenConfig: { entry, sourcePoint in
+                        openConfig(for: entry, from: sourcePoint)
+                    }
                 )
-            }
-        }
-        .sheet(item: editingPresetBinding) { preset in
-            ChromePresetEditorSheet(preset: preset) {
-                editingPresetId = nil
             }
         }
         .onAppear {
             chrome.loadProfileNames(entries.map(\.config.profileKey))
             if let id = router.editingPresetId {
-                editingPresetId = id
+                presentPreset(id: id, entries: entries)
                 router.editingPresetId = nil
             }
         }
         .onChange(of: router.editingPresetId) { _, id in
             if let id {
-                editingPresetId = id
+                presentPreset(id: id, entries: entries)
                 router.editingPresetId = nil
             }
         }
         .onChange(of: store.lastScan) { _, _ in chrome.loadProfileNames(entries.map(\.config.profileKey)) }
+    }
+
+    private func openConfig(for entry: ChromeStore.Entry, from sourcePoint: CGPoint?) {
+        if let preset = entry.preset {
+            router.presentBrowserTicket(.edit(presetId: preset.id, isRunning: entry.isRunning), from: sourcePoint)
+        } else if let running = entry.running {
+            router.presentBrowserTicket(.adoptRunning(running), from: sourcePoint)
+        }
+    }
+
+    private func presentPreset(id: String, entries: [ChromeStore.Entry]) {
+        let isRunning = entries.first(where: { $0.preset?.id == id })?.isRunning ?? false
+        router.presentBrowserTicket(.edit(presetId: id, isRunning: isRunning))
     }
 
     // MARK: - Inline Filter & Telemetry Rail
@@ -178,7 +179,7 @@ struct BrowserNetworkView: View {
     @ViewBuilder
     private func newInstanceButton(_ active: ChromiumBrowser?) -> some View {
         if let active {
-            Button { editingPresetId = chrome.addPreset(browser: active) } label: {
+            Button { router.presentBrowserTicket(.create(browser: active), from: currentPharosClickPoint()) } label: {
                 Label(l10n.newChromePreset, systemImage: "plus")
             }
             .buttonStyle(.pharosPrimary)
@@ -186,17 +187,17 @@ struct BrowserNetworkView: View {
         } else if chrome.installedBrowsers.count > 1 {
             Menu {
                 ForEach(chrome.installedBrowsers, id: \.self) { b in
-                    Button(b.appName) { editingPresetId = chrome.addPreset(browser: b) }
+                    Button(b.appName) { router.presentBrowserTicket(.create(browser: b), from: currentPharosClickPoint()) }
                 }
             } label: {
                 Label(l10n.newChromePreset, systemImage: "plus")
             } primaryAction: {
-                editingPresetId = chrome.addPreset()
+                router.presentBrowserTicket(.create(browser: chrome.defaultBrowser), from: currentPharosClickPoint())
             }
             .controlSize(.small)
             .fixedSize()
         } else {
-            Button { editingPresetId = chrome.addPreset() } label: {
+            Button { router.presentBrowserTicket(.create(browser: chrome.defaultBrowser), from: currentPharosClickPoint()) } label: {
                 Label(l10n.newChromePreset, systemImage: "plus")
             }
             .buttonStyle(.pharosPrimary)
@@ -579,7 +580,7 @@ private struct BrowserFerryTicketDeck: View {
 
     let entries: [ChromeStore.Entry]
     let showBrowserTag: Bool
-    let onEdit: (String) -> Void
+    let onOpenConfig: (ChromeStore.Entry, CGPoint?) -> Void
 
     @State private var pinnedKey: String?
     @State private var hoveredKey: String?
@@ -622,7 +623,7 @@ private struct BrowserFerryTicketDeck: View {
                             interactionLockedKey = nil
                         }
                     },
-                    onEdit: onEdit
+                    onOpenConfig: { sourcePoint in onOpenConfig(entry, sourcePoint) }
                 )
                 .zIndex(Double(index) + (isExpanded ? 0.45 : 0))
             }
@@ -730,10 +731,11 @@ private struct BrowserFerryTicketCard: View {
     let onHoverEnter: () -> Void
     let onTogglePin: () -> Void
     let onInteractionLockChanged: (Bool) -> Void
-    let onEdit: (String) -> Void
+    let onOpenConfig: (CGPoint?) -> Void
 
     @State private var armedRemove = false
     @State private var copiedCommand = false
+    @State private var hoveringPort = false
     @State private var showCustomProxyPrompt = false
     @State private var customProxyInput = ""
     @State private var hotSwitchToast: String? = nil
@@ -778,12 +780,29 @@ private struct BrowserFerryTicketCard: View {
                         .tracking(1.0)
                         .foregroundStyle(tone.tertiaryText)
 
-                    if let port = c.debugPort {
-                        Text("PORT :\(String(port))")
-                            .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                            .tracking(0.5)
-                            .foregroundStyle(tone.stubAccent)
+                    Button {
+                        onOpenConfig(currentPharosClickPoint())
+                    } label: {
+                        HStack(spacing: 3.5) {
+                            Text(c.debugPort.map { "PORT :\(String($0))" } ?? l10n.ticketNoPortLabel)
+                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
+                                .tracking(0.5)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .opacity(hoveringPort ? 0.95 : 0.55)
+                        }
+                        .foregroundStyle(tone.stubAccent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(tone.controlFill.opacity(hoveringPort ? 1.55 : 0.85))
+                        )
                     }
+                    .buttonStyle(.plain)
+                    .onHover { hoveringPort = $0 }
+                    .animation(.easeOut(duration: 0.12), value: hoveringPort)
+                    .help(l10n.ticketConfigTitle)
 
                     if showBrowserTag {
                         Text(c.browser.appName.uppercased())
@@ -982,10 +1001,8 @@ private struct BrowserFerryTicketCard: View {
                                 }
                                 .help(l10n.revealInFinder)
 
-                                if let preset = entry.preset {
-                                    stubMiniButton(l10n.browserEditShort, tone: tone) {
-                                        onEdit(preset.id)
-                                    }
+                                stubMiniButton(l10n.browserEditShort, tone: tone) {
+                                    onOpenConfig(currentPharosClickPoint())
                                 }
 
                                 Menu {
@@ -997,8 +1014,8 @@ private struct BrowserFerryTicketCard: View {
                                     if let r = entry.running, entry.preset == nil {
                                         Button { chrome.save(r) } label: { Label(l10n.saveChromePreset, systemImage: "star") }
                                     }
-                                    if let preset = entry.preset {
-                                        Button { onEdit(preset.id) } label: { Label(l10n.editCommand, systemImage: "pencil") }
+                                    Button { onOpenConfig(currentPharosClickPoint()) } label: { Label(l10n.editCommand, systemImage: "pencil") }
+                                    if entry.preset != nil {
                                         Divider()
                                         Button(role: .destructive) { armedRemove = true } label: {
                                             Label(entry.isRunning ? l10n.unsaveChromePreset : l10n.removeFavorite, systemImage: "trash")
@@ -1075,7 +1092,10 @@ private struct BrowserFerryTicketCard: View {
             y: isExpanded ? 3 : -2
         )
         .contentShape(ticketShape)
-        .onTapGesture {
+        .onTapGesture(count: 2) {
+            onOpenConfig(currentPharosClickPoint())
+        }
+        .onTapGesture(count: 1) {
             onTogglePin()
         }
         .onHover { hovering in
@@ -1637,165 +1657,634 @@ private struct BrowserRouteFlowLayout: Layout {
     }
 }
 
-// MARK: - Native Sheet Preset Editor
+// MARK: - Full-Window Spatial Thrown Ferry Ticket Configurator (Frosted Blur + Card-Throw Spring)
 
-private struct ChromePresetEditorSheet: View {
-    @ObservedObject private var l10n = L10n.shared
-    let preset: ChromePreset
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PharosSpacing.m) {
-            HStack {
-                Text(preset.name.isEmpty ? l10n.newChromePreset : preset.name)
-                    .font(PharosFont.sectionTitle)
-                Spacer()
-                PharosCloseButton(help: l10n.dismiss, action: onDone)
-            }
-
-            ChromePresetEditor(preset: preset, onDone: onDone)
-        }
-        .padding(PharosSpacing.l)
-        .frame(width: 440)
-    }
-}
-
-private struct ChromePresetEditor: View {
+struct BrowserTicketModalOverlay: View {
     @ObservedObject private var chrome = ChromeStore.shared
+    @ObservedObject private var clash = ClashStore.shared
+    @ObservedObject private var router = WindowRouter.shared
     @ObservedObject private var l10n = L10n.shared
-    let preset: ChromePreset
-    let onDone: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var name = ""
-    @State private var browser: ChromiumBrowser = .chrome
-    @State private var dir = ""
-    @State private var port = ""
-    @State private var proxy = ""
-    @State private var nodeName = ""
-    @State private var url = ""
-    @State private var flags = ""
+    let presentation: BrowserTicketPresentation
+    let sourcePoint: CGPoint?
+    let windowSize: CGSize
+
+    @State private var cardInCenter = false
+    @State private var cardOpacity: Double = 0
+    @State private var backdropOpacity: Double = 0
+    @State private var isDismissing = false
+
+    @State private var draftId: String
+    @State private var isNewRecord: Bool
+    @State private var isLiveInstance: Bool
+    @State private var name: String
+    @State private var browser: ChromiumBrowser
+    @State private var dir: String
+    @State private var port: String
+    @State private var proxy: String
+    @State private var nodeName: String
+    @State private var url: String
+    @State private var flags: String
+    @State private var showNodePopover = false
+    @State private var copiedCommand = false
+
+    private let toothWidth: CGFloat = 11
+    private let toothHeight: CGFloat = 5
+
+    @MainActor
+    init(presentation: BrowserTicketPresentation, sourcePoint: CGPoint?, windowSize: CGSize) {
+        self.presentation = presentation
+        self.sourcePoint = sourcePoint
+        self.windowSize = windowSize
+
+        let store = ChromeStore.shared
+        let l10n = L10n.shared
+        let initialPreset: ChromePreset
+        let isNew: Bool
+        let isLive: Bool
+
+        switch presentation {
+        case .edit(let presetId, let isRunning):
+            isLive = isRunning
+            if let existing = store.preset(id: presetId) {
+                initialPreset = existing
+                isNew = false
+            } else {
+                initialPreset = store.makeDraftPreset()
+                isNew = true
+            }
+        case .adoptRunning(let instance):
+            isNew = true
+            isLive = true
+            var cfg = instance.config
+            if let s = store.activeStrategies[cfg.profileKey] { cfg.proxyStrategy = s }
+            if let n = store.activeNodes[cfg.profileKey] { cfg.proxyNodeName = n }
+            let defaultTitle = cfg.isDefaultProfile
+                ? l10n.browserMain(cfg.browser.appName)
+                : (cfg.profileKey as NSString).lastPathComponent
+            initialPreset = ChromePreset(name: defaultTitle, config: cfg)
+        case .create(let targetBrowser):
+            isNew = true
+            isLive = false
+            initialPreset = store.makeDraftPreset(browser: targetBrowser)
+        }
+
+        _draftId = State(initialValue: initialPreset.id)
+        _isNewRecord = State(initialValue: isNew)
+        _isLiveInstance = State(initialValue: isLive)
+        _name = State(initialValue: initialPreset.name)
+        _browser = State(initialValue: initialPreset.config.browser)
+        _dir = State(initialValue: initialPreset.config.userDataDir ?? "")
+        _port = State(initialValue: initialPreset.config.debugPort.map(String.init) ?? "")
+        _proxy = State(initialValue: initialPreset.config.proxyServer ?? "")
+        _nodeName = State(initialValue: initialPreset.config.proxyNodeName ?? "")
+        _url = State(initialValue: initialPreset.config.startURL ?? "")
+        _flags = State(initialValue: initialPreset.config.extraFlags.joined(separator: " "))
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            field(l10n.presetName, $name, "grok 9223")
-            HStack {
-                Text(l10n.browserTitle).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                Picker("", selection: $browser) {
-                    // Keep the saved browser selectable even if it was uninstalled.
-                    ForEach(ChromiumBrowser.allCases.filter { chrome.isInstalled($0) || $0 == preset.config.browser },
-                            id: \.self) { Text($0.appName).tag($0) }
-                }
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
-                Spacer()
+        let draftConfig = buildDraftConfig()
+        let headerTone = FerryTicketTone.resolve(
+            isRunning: isLiveInstance,
+            strategy: draftConfig.proxyStrategy,
+            index: 0,
+            scheme: scheme
+        )
+        let cardShape = FerryTicketShape(
+            toothWidth: toothWidth,
+            toothHeight: toothHeight,
+            bottomCornerRadius: 16,
+            stubWidth: 0,
+            notchRadius: 0
+        )
+
+        ZStack {
+            // 1. Edge-to-edge native macOS frosted glass blur over the entire Pharos window
+            ZStack {
+                Rectangle()
+                    .fill(.thinMaterial)
+                    .opacity(backdropOpacity * 0.90)
+                Color.black
+                    .opacity(backdropOpacity * (scheme == .dark ? 0.34 : 0.14))
             }
-            field(l10n.profileFolder, $dir, "~/chrome-dig")
-            field(l10n.debugPort, $port, "9223")
-            HStack {
-                Text(l10n.proxyStrategyLabel).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                Picker("", selection: Binding(
-                    get: {
-                        if proxy.isEmpty { return "system" }
-                        if proxy == "direct://" { return "direct" }
-                        if !nodeName.isEmpty { return "node" }
-                        if proxy.contains("127.0.0.1") || proxy.contains("localhost") { return "clash" }
-                        return "custom"
-                    },
-                    set: { sel in
-                        switch sel {
-                        case "system":
-                            proxy = ""
-                            nodeName = ""
-                        case "direct":
-                            proxy = "direct://"
-                            nodeName = ""
-                            if !flags.contains("--no-proxy-server") {
-                                flags = (flags + " --no-proxy-server").trimmingCharacters(in: .whitespaces)
-                            }
-                        case "clash":
-                            let clashPort = ClashStore.shared.snapshot.mixedPort > 0 ? ClashStore.shared.snapshot.mixedPort : 7890
-                            proxy = "http://127.0.0.1:\(clashPort)"
-                            nodeName = ""
-                            flags = flags.replacingOccurrences(of: "--no-proxy-server", with: "").trimmingCharacters(in: .whitespaces)
-                        case "node":
-                            let dp = preset.config.dedicatedProxyPort
-                            proxy = "http://127.0.0.1:\(dp)"
-                            if nodeName.isEmpty {
-                                nodeName = ClashStore.shared.nodes.first?.name ?? "DIRECT"
-                            }
-                            flags = flags.replacingOccurrences(of: "--no-proxy-server", with: "").trimmingCharacters(in: .whitespaces)
-                        default:
-                            break
-                        }
-                    }
-                )) {
-                    Text(l10n.proxyFollowSystem).tag("system")
-                    Text(l10n.proxyDirect).tag("direct")
-                    Text(l10n.proxyClash).tag("clash")
-                    Text(l10n.proxyNodeOption).tag("node")
-                    Text(l10n.proxyCustom).tag("custom")
-                }
-                .pickerStyle(.menu)
-                .controlSize(.small)
-                Spacer()
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture {
+                dismissModal()
             }
-            if !nodeName.isEmpty {
-                HStack {
-                    Text(l10n.proxyExitNode).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-                    Picker("", selection: $nodeName) {
-                        if ClashStore.shared.nodes.isEmpty {
-                            Text(nodeName.isEmpty ? "DIRECT" : nodeName).tag(nodeName.isEmpty ? "DIRECT" : nodeName)
-                        } else {
-                            ForEach(ClashStore.shared.nodes) { n in
-                                Text(n.name).tag(n.name)
+
+            // 2. Thrown Large-Format Serrated Ferry Ticket Configuration Card (Unified Cardstock & Inputs)
+            VStack(alignment: .leading, spacing: 0) {
+                // Top Serrated Maritime Boarding Header Band
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(headerTagText)
+                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            .tracking(1.1)
+                            .foregroundStyle(headerTone.tertiaryText)
+
+                        if isLiveInstance {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(PharosColor.success)
+                                    .frame(width: 6, height: 6)
+                                    .shadow(color: PharosColor.success.opacity(0.55), radius: 3)
+                                Text(l10n.ticketStatusLive)
+                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                    .tracking(0.8)
+                                    .foregroundStyle(PharosColor.success)
                             }
                         }
+
+                        Spacer()
+
+                        Button {
+                            dismissModal()
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(headerTone.secondaryText)
+                                .frame(width: 24, height: 24)
+                                .background(Circle().fill(headerTone.controlFill))
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut(.cancelAction)
+                        .help(l10n.dismiss)
                     }
-                    .controlSize(.small)
+
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(name.trimmingCharacters(in: .whitespaces).isEmpty ? l10n.newChromePreset : name)
+                            .font(.system(size: 19, weight: .bold))
+                            .foregroundStyle(headerTone.primaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+
+                        Spacer(minLength: 8)
+
+                        Text(routeSummaryBadge(draftConfig))
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                            .foregroundStyle(headerTone.stubAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule(style: .continuous).fill(headerTone.controlFill))
+                    }
+                }
+                .padding(.leading, 26)
+                .padding(.trailing, 24)
+                .padding(.top, toothHeight + 16)
+                .padding(.bottom, 15)
+                .background(headerTone.headerBandFill)
+
+                Rectangle()
+                    .fill(headerTone.headerRuleColor)
+                    .frame(height: 0.5)
+
+                // Main Configuration Body (Unified Cardstock Surface & Toned Input Wells)
+                VStack(alignment: .leading, spacing: 14) {
+                    // Row 1: Name + Unified Browser Menu
+                    HStack(alignment: .top, spacing: 14) {
+                        labeledField(l10n.presetName, tone: headerTone) {
+                            TextField("grok 9223", text: $name)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 12.5, weight: .medium))
+                                .foregroundStyle(headerTone.primaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(fieldBackground(headerTone))
+                        }
+
+                        labeledField(l10n.browserTitle, tone: headerTone) {
+                            Menu {
+                                ForEach(availableBrowsers, id: \.self) { b in
+                                    Button(b.appName) { browser = b }
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Text(browser.appName)
+                                        .font(.system(size: 12.5, weight: .medium))
+                                        .foregroundStyle(headerTone.primaryText)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.up.chevron.down")
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .foregroundStyle(headerTone.tertiaryText)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(fieldBackground(headerTone))
+                                .contentShape(Rectangle())
+                            }
+                            .menuStyle(.borderlessButton)
+                            .menuIndicator(.hidden)
+                        }
+                        .frame(width: 158)
+                    }
+
+                    // Row 2: Debug Port + Profile Folder
+                    HStack(alignment: .top, spacing: 14) {
+                        labeledField(l10n.debugPort, tone: headerTone) {
+                            HStack(spacing: 4) {
+                                Text(":")
+                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(headerTone.tertiaryText)
+                                TextField("9223", text: $port)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(headerTone.primaryText)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(fieldBackground(headerTone))
+                        }
+                        .frame(width: 132)
+
+                        labeledField(l10n.profileFolder, tone: headerTone) {
+                            HStack(spacing: 6) {
+                                TextField("~/chrome-dig", text: $dir)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .foregroundStyle(headerTone.primaryText)
+                                if !dir.trimmingCharacters(in: .whitespaces).isEmpty {
+                                    Button {
+                                        chrome.reveal(draftConfig)
+                                    } label: {
+                                        Image(systemName: "folder")
+                                            .font(.system(size: 11))
+                                            .foregroundStyle(headerTone.secondaryText)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(l10n.revealInFinder)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(fieldBackground(headerTone))
+                        }
+                    }
+
+                    // Row 3: Proxy Sea Lane 5-Way Switcher + Unified URL Input
+                    labeledField(l10n.proxyStrategyLabel, tone: headerTone) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            modalProxySwitcher(draftConfig, tone: headerTone)
+
+                            if currentProxyMode != "system" && currentProxyMode != "direct" {
+                                TextField("http://127.0.0.1:7890", text: $proxy)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(headerTone.primaryText)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6.5)
+                                    .background(fieldBackground(headerTone))
+                            }
+                        }
+                    }
+
+                    // Row 4: Start URL + Extra Flags
+                    HStack(alignment: .top, spacing: 14) {
+                        labeledField(l10n.startURL, tone: headerTone) {
+                            TextField("https://grok.com", text: $url)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(headerTone.primaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(fieldBackground(headerTone))
+                        }
+                        .frame(width: 196)
+
+                        labeledField(l10n.extraFlags, tone: headerTone) {
+                            TextField("--no-first-run --no-default-browser-check", text: $flags)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 11.5, design: .monospaced))
+                                .foregroundStyle(headerTone.primaryText)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .background(fieldBackground(headerTone))
+                        }
+                    }
+
+                    if let error = validation {
+                        Text(error)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(headerTone.usesLightInk ? PharosColor.amber : PharosColor.error)
+                    }
+                }
+                .environment(\.colorScheme, headerTone.usesLightInk ? .dark : .light)
+                .padding(.leading, 26)
+                .padding(.trailing, 24)
+                .padding(.vertical, 18)
+
+                // Horizontal Perforation Tear-Line above Footer Dock
+                HorizontalTicketPerforationLine(color: headerTone.perforationColor)
+                    .frame(height: 1)
+                    .padding(.leading, 18)
+                    .padding(.trailing, 16)
+
+                // Footer Boarding Dock: 1-Click Live Copy + Cancel + Primary Save/Create
+                HStack(spacing: PharosSpacing.s) {
+                    Button {
+                        chrome.copyCommand(draftConfig)
+                        copiedCommand = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: copiedCommand ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(copiedCommand ? l10n.copied : l10n.copyLaunchCommand)
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(copiedCommand ? PharosColor.success : headerTone.secondaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(copiedCommand ? PharosColor.success.opacity(0.16) : headerTone.controlFill)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .task(id: copiedCommand) {
+                        guard copiedCommand else { return }
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copiedCommand = false
+                    }
+
+                    if !isNewRecord {
+                        PharosConfirmButton(
+                            title: isLiveInstance ? l10n.unsaveChromePreset : l10n.removeFavorite,
+                            systemImage: "trash",
+                            confirmTitle: l10n.removeConfirm,
+                            iconOnly: true
+                        ) {
+                            chrome.remove(id: draftId)
+                            dismissModal()
+                        }
+                    }
+
                     Spacer()
+
+                    Button {
+                        dismissModal()
+                    } label: {
+                        Text(l10n.cancel)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(headerTone.primaryText.opacity(0.88))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 6.5)
+                            .background(Capsule(style: .continuous).fill(headerTone.controlFill))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        commitAndDismiss()
+                    } label: {
+                        Text(primarySaveTitle)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(headerTone.activePillText)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 6.5)
+                            .background(Capsule(style: .continuous).fill(headerTone.activePillFill))
+                            .opacity(validation == nil ? 1 : 0.45)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(validation != nil)
+                }
+                .padding(.leading, 26)
+                .padding(.trailing, 24)
+                .padding(.vertical, 14)
+            }
+            .frame(width: 536)
+            .background {
+                ZStack(alignment: .leading) {
+                    headerTone.surfaceGradient
+                    if let grain = TicketPaperGrain.tile {
+                        Image(nsImage: grain)
+                            .resizable(resizingMode: .tile)
+                            .opacity(headerTone.grainOpacity)
+                            .allowsHitTesting(false)
+                    }
+                    Rectangle()
+                        .fill(headerTone.spineColor)
+                        .frame(width: 4.5)
+                        .allowsHitTesting(false)
                 }
             }
-            field(l10n.proxy, $proxy, "http://127.0.0.1:7890")
-            field(l10n.startURL, $url, "https://grok.com")
-            field(l10n.extraFlags, $flags, "--no-first-run --no-default-browser-check")
-            if let error = validation {
-                Text(error).font(.system(size: 10.5)).foregroundStyle(.red)
-            }
-            HStack {
-                Spacer()
-                Button(l10n.cancel, action: onDone).buttonStyle(.pharos).controlSize(.regular)
-                Button(l10n.save) {
-                    var p = preset
-                    p.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? preset.name : name
-                    let d = dir.trimmingCharacters(in: .whitespaces)
-                    p.config = ChromeConfig(
-                        browser: browser,
-                        userDataDir: d.isEmpty ? nil : d,
-                        debugPort: UInt16(port.trimmingCharacters(in: .whitespaces)),
-                        proxyServer: proxy.trimmingCharacters(in: .whitespaces).nilIfEmpty,
-                        proxyNodeName: nodeName.trimmingCharacters(in: .whitespaces).nilIfEmpty,
-                        startURL: url.trimmingCharacters(in: .whitespaces).nilIfEmpty,
-                        extraFlags: flags.split(whereSeparator: \.isWhitespace).map(String.init))
-                    chrome.update(p)
-                    onDone()
-                }
-                .buttonStyle(.pharosPrimary)
-                .controlSize(.regular)
-                .keyboardShortcut(.defaultAction)
-                .disabled(validation != nil)
-            }
-            .padding(.top, 6)
+            .clipShape(cardShape)
+            .overlay(
+                FerryTicketTopRimShape(toothWidth: toothWidth, toothHeight: toothHeight)
+                    .stroke(headerTone.topEdgeSpecular, lineWidth: 0.85)
+                    .allowsHitTesting(false)
+            )
+            .overlay(
+                cardShape.strokeBorder(headerTone.border, lineWidth: 0.75)
+                    .allowsHitTesting(false)
+            )
+            .compositingGroup()
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.50 : 0.22), radius: 24, x: 0, y: 12)
+            .scaleEffect(cardInCenter ? 1.0 : flightStartScale, anchor: .center)
+            .offset(
+                x: cardInCenter ? 0 : flightStartOffset.width,
+                y: cardInCenter ? 0 : flightStartOffset.height
+            )
+            .opacity(cardOpacity)
         }
         .onAppear {
-            name = preset.name
-            browser = preset.config.browser
-            dir = preset.config.userDataDir ?? ""
-            port = preset.config.debugPort.map(String.init) ?? ""
-            proxy = preset.config.proxyServer ?? ""
-            nodeName = preset.config.proxyNodeName ?? ""
-            url = preset.config.startURL ?? ""
-            flags = preset.config.extraFlags.joined(separator: " ")
+            DispatchQueue.main.async {
+                if reduceMotion {
+                    withAnimation(.easeOut(duration: 0.16)) {
+                        cardInCenter = true
+                        cardOpacity = 1
+                        backdropOpacity = 1
+                    }
+                } else {
+                    withAnimation(.timingCurve(0.16, 1.0, 0.30, 1.0, duration: 0.36)) {
+                        cardInCenter = true
+                    }
+                    withAnimation(.easeOut(duration: 0.14)) {
+                        cardOpacity = 1
+                    }
+                    withAnimation(.easeOut(duration: 0.24)) {
+                        backdropOpacity = 1
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Modal Proxy Switcher
+
+    private var currentProxyMode: String {
+        let p = proxy.trimmingCharacters(in: .whitespaces)
+        if p.isEmpty { return "system" }
+        if p == "direct://" { return "direct" }
+        if !nodeName.trimmingCharacters(in: .whitespaces).isEmpty && nodeName != "DIRECT" { return "node" }
+        let clashPort = clash.snapshot.mixedPort > 0 ? clash.snapshot.mixedPort : 7890
+        if p == "http://127.0.0.1:\(clashPort)" || p == "http://localhost:\(clashPort)" { return "clash" }
+        return "custom"
+    }
+
+    private func modalProxySwitcher(_ draftConfig: ChromeConfig, tone: FerryTicketTone) -> some View {
+        let mode = currentProxyMode
+        let clashPort = clash.snapshot.mixedPort > 0 ? clash.snapshot.mixedPort : 7890
+
+        return BrowserRouteFlowLayout(spacing: 3, lineSpacing: 4) {
+            proxyPill(l10n.proxySystemShort, selected: mode == "system", tone: tone) {
+                proxy = ""
+                nodeName = ""
+                stripDirectFlag()
+            }
+
+            proxyPill(l10n.proxyDirectShort, selected: mode == "direct", tone: tone) {
+                proxy = "direct://"
+                nodeName = ""
+                ensureDirectFlag()
+            }
+
+            proxyPill("\(l10n.proxyClashShort) :\(clashPort)", selected: mode == "clash", tone: tone) {
+                proxy = "http://127.0.0.1:\(clashPort)"
+                nodeName = ""
+                stripDirectFlag()
+            }
+
+            Button {
+                showNodePopover = true
+            } label: {
+                HStack(spacing: 4) {
+                    Text(mode == "node" ? "\(nodeName) :\(draftConfig.dedicatedProxyPort)" : l10n.proxyNodeShort)
+                        .font(.system(size: 11, weight: mode == "node" ? .semibold : .medium).monospacedDigit())
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: mode == "node" ? 168 : 68, alignment: .leading)
+                        .fixedSize(horizontal: mode != "node", vertical: true)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 7.5, weight: .semibold))
+                        .opacity(0.65)
+                }
+                .foregroundStyle(mode == "node" ? tone.activePillText : tone.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(mode == "node" ? tone.activePillFill : Color.clear)
+                )
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $showNodePopover, arrowEdge: .bottom) {
+                NodePickerPopover(
+                    config: draftConfig,
+                    currentNode: nodeName.isEmpty ? l10n.proxyExitNode : nodeName,
+                    onSelect: { selectedNode in
+                        showNodePopover = false
+                        nodeName = selectedNode
+                        proxy = "http://127.0.0.1:\(draftConfig.dedicatedProxyPort)"
+                        stripDirectFlag()
+                    }
+                )
+            }
+
+            proxyPill(l10n.proxyCustomShort, selected: mode == "custom", tone: tone) {
+                nodeName = ""
+                stripDirectFlag()
+                if proxy.isEmpty || proxy == "direct://" {
+                    proxy = "http://127.0.0.1:7890"
+                }
+            }
+        }
+        .padding(3.5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 9.5, style: .continuous)
+                .fill(tone.trackFill)
+        )
+    }
+
+    private func proxyPill(_ title: String, selected: Bool, tone: FerryTicketTone, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11, weight: selected ? .semibold : .medium).monospacedDigit())
+                .foregroundStyle(selected ? tone.activePillText : tone.secondaryText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        .fill(selected ? tone.activePillFill : Color.clear)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func ensureDirectFlag() {
+        let parts = flags.split(whereSeparator: \.isWhitespace).map(String.init)
+        if !parts.contains("--no-proxy-server") {
+            flags = (parts + ["--no-proxy-server"]).joined(separator: " ")
+        }
+    }
+
+    private func stripDirectFlag() {
+        let parts = flags.split(whereSeparator: \.isWhitespace).map(String.init).filter { $0 != "--no-proxy-server" }
+        flags = parts.joined(separator: " ")
+    }
+
+    // MARK: - Helpers & Lifecycle
+
+    private var availableBrowsers: [ChromiumBrowser] {
+        ChromiumBrowser.allCases.filter { chrome.isInstalled($0) || $0 == browser }
+    }
+
+    private var headerTagText: String {
+        let p = port.trimmingCharacters(in: .whitespaces)
+        if !p.isEmpty {
+            return "\(l10n.ticketPassCode) · PORT :\(p)"
+        }
+        return "\(l10n.ticketPassCode) · \(l10n.ticketConfigTitle.uppercased())"
+    }
+
+    private var primarySaveTitle: String {
+        switch presentation {
+        case .create: return l10n.createInstanceAction
+        case .adoptRunning: return l10n.saveAsPresetAction
+        case .edit: return l10n.save
+        }
+    }
+
+    private func fieldBackground(_ tone: FerryTicketTone) -> some View {
+        let fill: Color = tone.usesLightInk
+            ? Color.black.opacity(0.20)
+            : Color.white.opacity(0.62)
+        let stroke: Color = tone.usesLightInk
+            ? Color.white.opacity(0.14)
+            : tone.border.opacity(0.72)
+
+        return RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(fill)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(stroke, lineWidth: 0.6)
+            )
+    }
+
+    private func labeledField<Content: View>(
+        _ title: String,
+        tone: FerryTicketTone,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(tone.secondaryText)
+            content()
+        }
+    }
+
+    private func routeSummaryBadge(_ c: ChromeConfig) -> String {
+        switch c.proxyStrategy {
+        case .followSystem: return l10n.browserSignalSystem
+        case .direct: return l10n.browserSignalDirect
+        case .clashMixedPort(let p): return "CLASH :\(p)"
+        case .node(let n, let p): return n == "DIRECT" ? l10n.browserSignalDirect : "\(n) :\(p)"
+        case .custom(let s):
+            return s.replacingOccurrences(of: "http://", with: "").replacingOccurrences(of: "https://", with: "")
         }
     }
 
@@ -1806,12 +2295,104 @@ private struct ChromePresetEditor: View {
         return nil
     }
 
-    private func field(_ title: String, _ text: Binding<String>, _ placeholder: String) -> some View {
-        HStack {
-            Text(title).font(.system(size: 10.5)).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-            TextField(placeholder, text: text)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 11, design: .monospaced))
+    private func buildDraftConfig() -> ChromeConfig {
+        let d = dir.trimmingCharacters(in: .whitespaces)
+        return ChromeConfig(
+            browser: browser,
+            userDataDir: d.isEmpty ? nil : d,
+            debugPort: UInt16(port.trimmingCharacters(in: .whitespaces)),
+            proxyServer: proxy.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            proxyNodeName: nodeName.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            startURL: url.trimmingCharacters(in: .whitespaces).nilIfEmpty,
+            extraFlags: flags.split(whereSeparator: \.isWhitespace).map(String.init)
+        )
+    }
+
+    private func commitAndDismiss() {
+        let trimmedName = name.trimmingCharacters(in: .whitespaces)
+        let cfg = buildDraftConfig()
+        let finalName = trimmedName.isEmpty
+            ? (cfg.debugPort.map { "\(browser.appName) \($0)" } ?? browser.appName)
+            : trimmedName
+        let preset = ChromePreset(id: draftId, name: finalName, config: cfg)
+        chrome.saveOrInsert(preset)
+        dismissModal()
+    }
+
+    /// Exact linear displacement from Pharos window center to the clicked trigger point.
+    private var flightStartOffset: CGSize {
+        guard !reduceMotion, let pt = sourcePoint,
+              windowSize.width > 0, windowSize.height > 0 else {
+            return CGSize(width: 0, height: reduceMotion ? 0 : 28)
+        }
+        return CGSize(
+            width: pt.x - windowSize.width * 0.5,
+            height: pt.y - windowSize.height * 0.5
+        )
+    }
+
+    /// Initial miniature scale so the ticket visibly expands along its straight-line flight.
+    private var flightStartScale: CGFloat {
+        guard !reduceMotion else { return 0.98 }
+        return sourcePoint != nil ? 0.18 : 0.86
+    }
+
+    private func dismissModal() {
+        guard !isDismissing else { return }
+        isDismissing = true
+        if reduceMotion {
+            withAnimation(.easeOut(duration: 0.14)) {
+                cardInCenter = false
+                cardOpacity = 0
+                backdropOpacity = 0
+            } completion: {
+                router.browserTicketModal = nil
+                router.browserTicketSourcePoint = nil
+            }
+            return
+        }
+
+        // Finite cubic-bezier flight back to exact click point; opacity & frosted blur finish
+        // cleanly to 0.000 right as the ticket lands so unmounting has zero visual snap or cut.
+        withAnimation(.timingCurve(0.38, 0.0, 0.22, 1.0, duration: 0.28)) {
+            cardInCenter = false
+        } completion: {
+            router.browserTicketModal = nil
+            router.browserTicketSourcePoint = nil
+        }
+        withAnimation(.easeIn(duration: 0.22)) {
+            cardOpacity = 0
+        }
+        withAnimation(.easeOut(duration: 0.22)) {
+            backdropOpacity = 0
+        }
+    }
+}
+
+/// Captures the exact cursor location in SwiftUI top-left window coordinates at click time.
+/// Avoids GeometryReader / PreferenceKey overhead during animations and stays pixel-accurate
+/// across any scroll offset or stacked-ticket index.
+@MainActor
+private func currentPharosClickPoint() -> CGPoint? {
+    guard let window = NSApp.keyWindow ?? NSApp.mainWindow,
+          let contentView = window.contentView else { return nil }
+    let windowPoint = window.convertPoint(fromScreen: NSEvent.mouseLocation)
+    let viewPoint = contentView.convert(windowPoint, from: nil)
+    let y = contentView.isFlipped ? viewPoint.y : (contentView.bounds.height - viewPoint.y)
+    return CGPoint(x: viewPoint.x, y: y)
+}
+
+private struct HorizontalTicketPerforationLine: View {
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            Path { p in
+                let y = geo.size.height / 2
+                p.move(to: CGPoint(x: 0, y: y))
+                p.addLine(to: CGPoint(x: geo.size.width, y: y))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [3, 4]))
         }
     }
 }
