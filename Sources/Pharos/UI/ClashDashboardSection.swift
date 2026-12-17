@@ -1,159 +1,161 @@
 import SwiftUI
 import PharosCore
 
-/// Real-time control center for Clash / Mihomo daemon.
-/// Displays running client type, ports, traffic speeds, and available proxies.
+/// Upstream signal trunk for Clash / Mihomo daemon.
+/// Renders as a matte obsidian console strip when live (and quiet recessed stone when offline),
+/// showing core identity, port/TUN telemetry, real-time throughput, and quick actions without nested cards.
 struct ClashDashboardSection: View {
     @ObservedObject private var clash = ClashStore.shared
     @ObservedObject private var l10n = L10n.shared
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var showConfigSheet = false
 
     var body: some View {
         let snap = clash.snapshot
+        let isOnline = snap.isRunning
+        let shape = RoundedRectangle(cornerRadius: PharosRadius.card, style: .continuous)
 
-        PharosSection(title: l10n.clashControlHub, systemImage: "network") {
-            HStack(spacing: 6) {
-                Button {
-                    Task { await clash.refreshNodes() }
-                } label: {
-                    Label(l10n.clashRefreshNodes, systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.pharos)
-                .controlSize(.small)
-                .disabled(!snap.isRunning || clash.isOperating)
-
-                Button {
-                    showConfigSheet = true
-                } label: {
-                    Label(l10n.clashConfigCore, systemImage: "slider.horizontal.3")
-                }
-                .buttonStyle(.pharos)
-                .controlSize(.small)
+        let bg: Color = {
+            if isOnline {
+                return scheme == .dark
+                    ? Color(red: 0.172, green: 0.236, blue: 0.300)
+                    : Color(red: 0.206, green: 0.284, blue: 0.362)
             }
-        } content: {
-            VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                // 1. Compact Single-Line Status Bar
-                HStack(alignment: .center, spacing: PharosSpacing.m) {
-                    // Client Icon
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(snap.isRunning ? PharosColor.accent.opacity(0.12) : PharosColor.fill)
-                            .frame(width: 36, height: 36)
-                        Image(systemName: snap.clientKind?.iconName ?? "network")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(snap.isRunning ? PharosColor.accent : PharosColor.textSecondary)
-                    }
+            return scheme == .dark
+                ? Color(red: 0.155, green: 0.162, blue: 0.174)
+                : Color(red: 0.918, green: 0.928, blue: 0.942)
+        }()
+        let usesLightInk = isOnline || scheme == .dark
+        let primaryText: Color = usesLightInk ? Color.white.opacity(0.96) : PharosColor.textPrimary
+        let secondaryText: Color = usesLightInk ? Color.white.opacity(0.62) : PharosColor.textSecondary
+        let tertiaryText: Color = usesLightInk ? Color.white.opacity(0.42) : PharosColor.textTertiary
+        let buttonFill: Color = usesLightInk ? Color.white.opacity(0.12) : Color.black.opacity(0.055)
+        let borderColor: Color = usesLightInk
+            ? Color.white.opacity(scheme == .dark ? 0.14 : 0.08)
+            : PharosColor.separator.opacity(contrast == .increased ? 0.85 : 0.30)
 
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 8) {
-                            Text(clash.isManualMode ? clash.manualClientName : (snap.clientKind?.rawValue ?? (snap.isRunning ? "Mihomo Core" : l10n.clashControlHub)))
-                                .font(PharosFont.rowLabel)
-                                .fontWeight(.semibold)
+        VStack(alignment: .leading, spacing: PharosSpacing.s) {
+            HStack(alignment: .center, spacing: PharosSpacing.m) {
+                // Live signal anchor dot
+                Circle()
+                    .fill(isOnline ? PharosColor.success : tertiaryText)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: isOnline ? PharosColor.success.opacity(0.55) : .clear, radius: 4)
 
-                            // Status pill
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(snap.isRunning ? PharosColor.success : PharosColor.textTertiary)
-                                    .frame(width: 6, height: 6)
-                                Text(snap.isRunning ? l10n.clashClientRunning : l10n.clashClientStopped)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(snap.isRunning ? PharosColor.success : PharosColor.textSecondary)
-                            }
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule().fill(snap.isRunning ? PharosColor.success.opacity(0.12) : PharosColor.fill)
-                            )
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(coreTitle(snap))
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(primaryText)
+                            .lineLimit(1)
 
-                            if clash.isManualMode {
-                                Text(l10n.clashManualModeBadge)
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(PharosColor.accent)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(
-                                        Capsule().fill(PharosColor.accent.opacity(0.12))
-                                    )
-                            }
-                        }
-
-                        if snap.isRunning {
-                            HStack(spacing: 10) {
-                                Label(l10n.clashNodesCount(clash.nodes.count), systemImage: "point.3.filled.connected.trianglepath.dotted")
-                                    .font(PharosFont.caption)
-                                    .foregroundStyle(PharosColor.textSecondary)
-
-                                Text("•").foregroundStyle(PharosColor.textTertiary)
-
-                                Label("\(l10n.clashMixedPort): \(snap.mixedPort)", systemImage: "arrow.left.arrow.right")
-                                    .font(PharosFont.captionDigits)
-                                    .foregroundStyle(PharosColor.textSecondary)
-
-                                if snap.isTunEnabled {
-                                    Text("•").foregroundStyle(PharosColor.textTertiary)
-                                    Label(l10n.clashTunEnabled, systemImage: "shield.checkered")
-                                        .font(PharosFont.caption)
-                                        .foregroundStyle(PharosColor.accent)
-                                }
-                            }
-                        } else {
-                            Text(l10n.clashClientStoppedHint)
-                                .font(PharosFont.caption)
-                                .foregroundStyle(PharosColor.textTertiary)
+                        if clash.isManualMode {
+                            Text(l10n.clashManualModeBadge)
+                                .font(.system(size: 9.5, weight: .medium))
+                                .foregroundStyle(secondaryText)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule(style: .continuous).fill(buttonFill))
                         }
                     }
 
-                    Spacer()
-
-                    // Real-time Traffic Speeds (clean single arrow)
-                    if snap.isRunning {
-                        HStack(spacing: 12) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.up")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(PharosColor.textSecondary)
-                                Text("\(ByteFormat.short(snap.uploadBytesPerSec))/s")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(PharosColor.textSecondary)
-                            }
-                            HStack(spacing: 3) {
-                                Image(systemName: "arrow.down")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(PharosColor.accent)
-                                Text("\(ByteFormat.short(snap.downloadBytesPerSec))/s")
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(PharosColor.accent)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .fill(PharosColor.fill)
-                        )
+                    if isOnline {
+                        Text(onlineTelemetry(snap))
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(secondaryText)
+                            .lineLimit(1)
+                    } else {
+                        Text(l10n.clashClientStoppedHint)
+                            .font(.system(size: 11))
+                            .foregroundStyle(tertiaryText)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                 }
-                .padding(.horizontal, PharosSpacing.m)
-                .padding(.vertical, PharosSpacing.s)
-                .background(
-                    RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
-                        .fill(PharosColor.surfaceSecondary)
-                )
 
-                // Banners
-                if let note = clash.notificationBanner {
-                    PharosBanner(kind: .info, text: note) {
-                        PharosCloseButton(help: l10n.dismiss) { clash.notificationBanner = nil }
+                Spacer(minLength: PharosSpacing.s)
+
+                if isOnline {
+                    HStack(spacing: 12) {
+                        HStack(spacing: 3) {
+                            Text("↑")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(tertiaryText)
+                            Text("\(ByteFormat.short(snap.uploadBytesPerSec))/s")
+                                .font(.system(size: 11.5, weight: .medium, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(secondaryText)
+                        }
+                        HStack(spacing: 3) {
+                            Text("↓")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(primaryText)
+                            Text("\(ByteFormat.short(snap.downloadBytesPerSec))/s")
+                                .font(.system(size: 11.5, weight: .semibold, design: .monospaced).monospacedDigit())
+                                .foregroundStyle(primaryText)
+                        }
                     }
-                    .task(id: note) {
-                        try? await Task.sleep(for: .seconds(3))
-                        clash.notificationBanner = nil
-                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.white.opacity(0.08))
+                    )
+                    .fixedSize()
                 }
-                if let err = clash.errorMessage {
-                    PharosBanner(kind: .error, text: err) {
-                        PharosCloseButton(help: l10n.dismiss) { clash.errorMessage = nil }
+
+                HStack(spacing: 6) {
+                    if isOnline {
+                        Button {
+                            Task { await clash.refreshNodes() }
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(primaryText.opacity(0.88))
+                                .frame(width: 26, height: 26)
+                                .background(Circle().fill(buttonFill))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(clash.isOperating)
+                        .help(l10n.clashRefreshNodes)
                     }
+
+                    Button {
+                        showConfigSheet = true
+                    } label: {
+                        Text(l10n.clashConfigCore)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(primaryText.opacity(0.92))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule(style: .continuous).fill(buttonFill))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, PharosSpacing.l)
+            .padding(.vertical, PharosSpacing.m + 1)
+            .background(shape.fill(bg))
+            .overlay(shape.strokeBorder(borderColor, lineWidth: 0.5))
+            .background(
+                shape
+                    .fill(scheme == .dark ? Color.clear : Color.black.opacity(isOnline ? 0.09 : 0.025))
+                    .offset(y: isOnline ? 2 : 1)
+            )
+
+            // Banners (only shown when active)
+            if let note = clash.notificationBanner {
+                PharosBanner(kind: .info, text: note) {
+                    PharosCloseButton(help: l10n.dismiss) { clash.notificationBanner = nil }
+                }
+                .task(id: note) {
+                    try? await Task.sleep(for: .seconds(3))
+                    clash.notificationBanner = nil
+                }
+            }
+            if let err = clash.errorMessage {
+                PharosBanner(kind: .error, text: err) {
+                    PharosCloseButton(help: l10n.dismiss) { clash.errorMessage = nil }
                 }
             }
         }
@@ -166,6 +168,23 @@ struct ClashDashboardSection: View {
         .onDisappear {
             clash.viewDisappeared()
         }
+    }
+
+    private func coreTitle(_ snap: ClashStatusSnapshot) -> String {
+        if clash.isManualMode { return clash.manualClientName }
+        if let kind = snap.clientKind { return kind.rawValue }
+        return snap.isRunning ? "Mihomo Core" : l10n.clashCoreOffline
+    }
+
+    private func onlineTelemetry(_ snap: ClashStatusSnapshot) -> String {
+        var parts: [String] = [
+            l10n.clashNodesCount(clash.nodes.count),
+            ":\(snap.mixedPort)"
+        ]
+        if snap.isTunEnabled {
+            parts.append("TUN")
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -189,11 +208,7 @@ private struct ClashConfigSheet: View {
 
     var body: some View {
         VStack(spacing: PharosSpacing.m) {
-            // Header
             HStack(spacing: 10) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(PharosColor.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l10n.clashConfigTitle)
                         .font(PharosFont.sectionTitle)
@@ -202,43 +217,31 @@ private struct ClashConfigSheet: View {
                         .foregroundStyle(PharosColor.textSecondary)
                 }
                 Spacer()
-                Button {
+                PharosCloseButton(help: l10n.dismiss) {
                     isPresented = false
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundStyle(PharosColor.textTertiary)
                 }
-                .buttonStyle(.plain)
             }
-            .padding(.bottom, 4)
+            .padding(.bottom, 2)
 
-            // Segmented Picker
             Picker("", selection: $isManual) {
                 Text(l10n.clashModeAuto).tag(false)
                 Text(l10n.clashModeManual).tag(true)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
 
             if !isManual {
-                // Auto Detect View
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 16))
-                            .foregroundStyle(PharosColor.accent)
-                            .padding(.top, 2)
-                        Text(l10n.clashAutoDetectHint)
-                            .font(PharosFont.caption)
-                            .foregroundStyle(PharosColor.textSecondary)
-                            .lineSpacing(3)
-                    }
-                    .padding(PharosSpacing.m)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(PharosColor.fill)
-                    )
+                    Text(l10n.clashAutoDetectHint)
+                        .font(PharosFont.caption)
+                        .foregroundStyle(PharosColor.textSecondary)
+                        .lineSpacing(3)
+                        .padding(PharosSpacing.m)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
+                                .fill(PharosColor.fill)
+                        )
 
                     if let ep = clash.endpoint {
                         HStack(spacing: 6) {
@@ -252,9 +255,8 @@ private struct ClashConfigSheet: View {
                         .padding(.horizontal, 4)
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, 6)
             } else {
-                // Manual Config Form
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(l10n.clashEndpointLabel)
@@ -288,7 +290,6 @@ private struct ClashConfigSheet: View {
                                     .frame(width: 24, height: 24)
                             }
                             .buttonStyle(.plain)
-                            .help(isSecretVisible ? "Hide" : "Show")
                         }
                     }
 
@@ -322,7 +323,6 @@ private struct ClashConfigSheet: View {
                             .font(PharosFont.rowLabel)
                     }
 
-                    // Test Connection Section
                     HStack(spacing: 10) {
                         Button {
                             testCurrentConnection()
@@ -330,8 +330,6 @@ private struct ClashConfigSheet: View {
                             HStack(spacing: 5) {
                                 if isTesting {
                                     ProgressView().controlSize(.mini)
-                                } else {
-                                    Image(systemName: "network")
                                 }
                                 Text(isTesting ? l10n.clashTesting : l10n.clashTestConnection)
                             }
@@ -341,15 +339,10 @@ private struct ClashConfigSheet: View {
                         .disabled(isTesting || endpoint.trimmingCharacters(in: .whitespaces).isEmpty)
 
                         if let res = testResult {
-                            HStack(spacing: 5) {
-                                Image(systemName: res.success ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                                    .foregroundStyle(res.success ? PharosColor.success : PharosColor.error)
-                                    .font(.system(size: 12))
-                                Text(res.success ? l10n.clashTestSuccess : "\(l10n.clashTestFailed): \(res.message)")
-                                    .font(PharosFont.caption)
-                                    .foregroundStyle(res.success ? PharosColor.success : PharosColor.error)
-                                    .lineLimit(1)
-                            }
+                            Text(res.success ? l10n.clashTestSuccess : "\(l10n.clashTestFailed): \(res.message)")
+                                .font(PharosFont.caption)
+                                .foregroundStyle(res.success ? PharosColor.success : PharosColor.error)
+                                .lineLimit(1)
                         }
                     }
                     .padding(.top, 2)
@@ -358,7 +351,6 @@ private struct ClashConfigSheet: View {
 
             Spacer(minLength: 8)
 
-            // Bottom action buttons
             HStack(spacing: PharosSpacing.s) {
                 Spacer()
 
@@ -377,7 +369,7 @@ private struct ClashConfigSheet: View {
             }
         }
         .padding(PharosSpacing.l)
-        .frame(width: 480)
+        .frame(width: 460)
         .onAppear {
             isManual = clash.isManualMode
             endpoint = clash.manualEndpoint

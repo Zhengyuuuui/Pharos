@@ -629,6 +629,31 @@ final class L10n: ObservableObject {
     var proxyBPill: String { en ? "Proxy B · 7897" : "代理 B · 7897" }
     var proxySystemPill: String { en ? "System" : "跟随系统" }
     var proxyCustomPill: String { en ? "Custom…" : "自定义…" }
+    var proxySystemShort: String { en ? "System" : "系统" }
+    var proxyDirectShort: String { en ? "Direct" : "直连" }
+    var proxyClashShort: String { en ? "Clash" : "Clash" }
+    var proxyNodeShort: String { en ? "Node" : "节点" }
+    var proxyCustomShort: String { en ? "Custom" : "自定义" }
+    var browserActiveChannels: String { en ? "Active Channels" : "在线信道" }
+    var browserStandbyChannels: String { en ? "Standby Presets" : "待命预设" }
+    var browserOnlineShort: String { en ? "LIVE" : "在线" }
+    var browserStandbyShort: String { en ? "STANDBY" : "待命" }
+    var browserRouteLabel: String { en ? "Routing" : "代理分流" }
+    var browserSignalDirect: String { en ? "Local Direct" : "本机直连" }
+    var browserSignalSystem: String { en ? "macOS System" : "系统网络" }
+    var browserFinderShort: String { en ? "Finder" : "目录" }
+    var browserDevToolsShort: String { en ? "DevTools" : "调试" }
+    var browserEditShort: String { en ? "Edit" : "编辑" }
+    var ticketPassCode: String { "PHAROS" }
+    var ticketRouteCaption: String { en ? "SEA LANE" : "航线" }
+    var ticketProfileCaption: String { en ? "PROFILE" : "配置" }
+    var ticketMemoryCaption: String { en ? "LOAD" : "内存" }
+    var ticketStatusLive: String { en ? "UNDERWAY" : "航行中" }
+    var ticketStatusStandby: String { en ? "DOCKED" : "待发" }
+    var clashCoreOffline: String { en ? "Proxy Core Offline" : "代理内核未运行" }
+    func browserChannelsSummary(running: Int, presets: Int) -> String {
+        en ? "\(running) running · \(presets) saved" : "\(running) 运行中 · \(presets) 预设"
+    }
     var proxyFollowSystemDesc: String { en ? "Follow macOS System / TUN" : "跟随 macOS 系统网络 / TUN 代理" }
     var relaunchBrowserTitle: String { en ? "Relaunch Browser to Apply Proxy?" : "重启浏览器以应用新模式？" }
     func relaunchBrowserMessage(_ mode: String) -> String {

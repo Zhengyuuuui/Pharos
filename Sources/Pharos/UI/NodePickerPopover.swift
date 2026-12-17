@@ -100,7 +100,7 @@ struct NodePickerPopover: View {
         }
 
         return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(activeRegions) { region in
                     let isSelected = selectedRegion == region
                     let count = region == .all ? clash.nodes.count : (counts[region]?.count ?? 0)
@@ -112,18 +112,18 @@ struct NodePickerPopover: View {
                     } label: {
                         HStack(spacing: 3) {
                             Text(region == .all ? l10n.allRegionsTitle : "\(region.code) \(l10n.regionShortName(region))")
-                            Text("(\(count))")
+                            Text("\(count)")
                                 .font(PharosFont.captionDigits)
-                                .opacity(0.7)
+                                .opacity(isSelected ? 0.72 : 0.55)
                         }
                         .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
-                        .padding(.horizontal, 7)
+                        .padding(.horizontal, 8)
                         .padding(.vertical, 3.5)
                         .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(isSelected ? PharosColor.accent.opacity(0.18) : PharosColor.fill)
+                            Capsule(style: .continuous)
+                                .fill(isSelected ? PharosColor.accentFill : PharosColor.fill)
                         )
-                        .foregroundStyle(isSelected ? PharosColor.accent : PharosColor.textSecondary)
+                        .foregroundStyle(isSelected ? PharosColor.onAccent : PharosColor.textSecondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -148,16 +148,12 @@ struct NodePickerPopover: View {
                 Button {
                     withAnimation { sortByLatency.toggle() }
                 } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "bolt.horizontal")
-                            .font(.system(size: 9))
-                        Text(l10n.sortByLatency)
-                            .font(.system(size: 9.5))
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(sortByLatency ? PharosColor.accent.opacity(0.15) : Color.clear))
-                    .foregroundStyle(sortByLatency ? PharosColor.accent : PharosColor.textTertiary)
+                    Text(l10n.sortByLatency)
+                        .font(.system(size: 10, weight: sortByLatency ? .semibold : .regular))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule(style: .continuous).fill(sortByLatency ? PharosColor.accentFill : Color.clear))
+                        .foregroundStyle(sortByLatency ? PharosColor.onAccent : PharosColor.textTertiary)
                 }
                 .buttonStyle(.plain)
 
@@ -165,21 +161,17 @@ struct NodePickerPopover: View {
                 Button {
                     withAnimation { hideOffline.toggle() }
                 } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: hideOffline ? "eye.slash" : "eye")
-                            .font(.system(size: 9))
-                        Text(l10n.hideOfflineNodes)
-                            .font(.system(size: 9.5))
-                    }
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(hideOffline ? PharosColor.accent.opacity(0.15) : Color.clear))
-                    .foregroundStyle(hideOffline ? PharosColor.accent : PharosColor.textTertiary)
+                    Text(l10n.hideOfflineNodes)
+                        .font(.system(size: 10, weight: hideOffline ? .semibold : .regular))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule(style: .continuous).fill(hideOffline ? PharosColor.accentFill : Color.clear))
+                        .foregroundStyle(hideOffline ? PharosColor.onAccent : PharosColor.textTertiary)
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 5)
             .background(PharosColor.surface)
 
             Divider()
@@ -187,11 +179,8 @@ struct NodePickerPopover: View {
             if filteredNodes.isEmpty {
                 VStack(spacing: 8) {
                     Spacer()
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 20))
-                        .foregroundStyle(PharosColor.textTertiary)
                     Text(l10n.noMatchingNodes)
-                        .font(.system(size: 11))
+                        .font(.system(size: 11.5))
                         .foregroundStyle(PharosColor.textSecondary)
                     Spacer()
                 }
@@ -236,16 +225,16 @@ struct NodePickerPopover: View {
                 // Region code tag
                 Text(node.region.code)
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 4.5)
                     .padding(.vertical, 1.5)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(PharosColor.fill))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(PharosColor.fill))
                     .foregroundStyle(PharosColor.textSecondary)
 
                 // Node name & Type
                 VStack(alignment: .leading, spacing: 1) {
                     Text(node.name)
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        .foregroundStyle(isSelected ? PharosColor.textPrimary : PharosColor.textPrimary.opacity(0.9))
+                        .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
+                        .foregroundStyle(PharosColor.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
@@ -256,35 +245,28 @@ struct NodePickerPopover: View {
 
                 Spacer(minLength: 4)
 
-                // Latency Badge
+                // Latency Badge (semantic color strictly on numeric delay)
                 if let delay = node.validDelay {
                     Text("\(delay) ms")
                         .font(PharosFont.captionDigits)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(delayColor(delay).opacity(0.12)))
                         .foregroundStyle(delayColor(delay))
                 } else if node.statusRank == 2 {
                     Text("Timeout")
                         .font(PharosFont.captionDigits)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(PharosColor.error.opacity(0.1)))
-                        .foregroundStyle(PharosColor.error.opacity(0.8))
+                        .foregroundStyle(PharosColor.error.opacity(0.75))
                 }
 
-                // Checkmark if selected
                 if isSelected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(PharosColor.accent)
+                        .foregroundStyle(PharosColor.textPrimary)
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 4.5)
+            .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? PharosColor.accent.opacity(0.1) : Color.clear)
+                    .fill(isSelected ? PharosColor.fill : Color.clear)
             )
             .contentShape(Rectangle())
         }
@@ -294,16 +276,8 @@ struct NodePickerPopover: View {
     // MARK: - Footer Bar
     private var footerBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "globe.asia.australia.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(PharosColor.textTertiary)
-
-            Text("\(l10n.proxyExitNode):")
-                .font(.system(size: 10))
-                .foregroundStyle(PharosColor.textTertiary)
-
             Text(currentNode)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(PharosColor.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -313,9 +287,9 @@ struct NodePickerPopover: View {
             Text(":\(config.dedicatedProxyPort)")
                 .font(PharosFont.captionDigits)
                 .foregroundStyle(PharosColor.textTertiary)
-                .padding(.horizontal, 4)
-                .padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 3).fill(PharosColor.fill))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(RoundedRectangle(cornerRadius: 4).fill(PharosColor.fill))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
