@@ -1,5 +1,4 @@
 import Foundation
-import ServiceManagement
 import PharosCore
 
 /// Owns step routing and the Step 04 draft. Lives only as long as the onboarding window.
@@ -186,10 +185,10 @@ final class OnboardingCoordinator: ObservableObject {
 
     /// Phase two (Step 06 → Enter): login item. Failure is shown but never blocks entering.
     private func applyLaunchAtLogin() {
-        let enabled = SMAppService.mainApp.status == .enabled
+        let enabled = LoginItemCompat.isEnabled
         guard draft.launchAtLogin != enabled else { return }
         do {
-            if draft.launchAtLogin { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            try LoginItemCompat.setEnabled(draft.launchAtLogin)
         } catch {
             launchAtLoginError = error.localizedDescription
         }
@@ -206,7 +205,7 @@ final class OnboardingCoordinator: ObservableObject {
             persistentGuard: battery.persistentGuard,
             pinBatteryInPopover: PopoverLayoutStore.shared.layout.tab(of: .battery) != nil,
             menuBarTextRaw: MenuBarSettings.shared.text.rawValue,
-            launchAtLogin: SMAppService.mainApp.status == .enabled
+            launchAtLogin: LoginItemCompat.isEnabled
         )
     }
 }

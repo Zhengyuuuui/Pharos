@@ -10,7 +10,7 @@
     <key>CFBundleIconFile</key><string>Pharos</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
     <key>LSUIElement</key><true/>
     <key>NSUserNotificationAlertStyle</key><string>banner</string>
     <key>NSHighResolutionCapable</key><true/>

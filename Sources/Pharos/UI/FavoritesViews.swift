@@ -110,7 +110,7 @@ struct FavoriteDetailView: View {
                 }.value
             }
         } else {
-            ContentUnavailableView(l10n.favorites, systemImage: "star")
+            PharosUnavailableView(l10n.favorites, systemImage: "star")
         }
     }
 

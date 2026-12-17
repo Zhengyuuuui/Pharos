@@ -258,6 +258,7 @@ final class WindowRouter: ObservableObject {
 }
 
 
+@available(macOS 13.0, *)
 struct PharosApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 

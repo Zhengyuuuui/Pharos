@@ -19,7 +19,7 @@ struct RadarBeamLogoCanvas: View {
                 TimelineView(.animation(minimumInterval: nil, paused: settled)) { context in
                     let elapsed = start.map { context.date.timeIntervalSince($0) } ?? 0
                     canvas(leading: RadarBeamGeometry.leadingDegrees(elapsed: elapsed))
-                        .onChange(of: RadarBeamGeometry.isSettled(elapsed: elapsed)) { _, done in
+                        .onValueChange(of: RadarBeamGeometry.isSettled(elapsed: elapsed)) { done in
                             if done { settled = true }
                         }
                 }

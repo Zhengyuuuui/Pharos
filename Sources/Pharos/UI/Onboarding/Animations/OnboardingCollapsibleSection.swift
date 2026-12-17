@@ -3,6 +3,7 @@ import PharosCore
 
 /// Reports `full.height * progress` to its parent while always laying the child out at full size,
 /// so siblings below follow the edge every frame and wrapped text never reflows mid-collapse.
+@available(macOS 13.0, *)
 private struct OnboardingRevealLayout: Layout {
     var progress: Double
 
@@ -43,15 +44,25 @@ private struct OnboardingCollapseModifier: ViewModifier, Animatable {
         set { progress = newValue }
     }
 
+    @ViewBuilder
     func body(content: Content) -> some View {
         let v = OnboardingCollapseGeometry.values(progress: progress, level: level)
-        OnboardingRevealLayout(progress: v.heightFraction) {
+        if #available(macOS 13.0, *) {
+            OnboardingRevealLayout(progress: v.heightFraction) {
+                content
+                    .opacity(v.opacity)
+                    .scaleEffect(x: 1, y: v.scaleY, anchor: .top)
+                    .blur(radius: v.blur)
+            }
+            .clipped()
+        } else {
             content
                 .opacity(v.opacity)
                 .scaleEffect(x: 1, y: v.scaleY, anchor: .top)
                 .blur(radius: v.blur)
+                .frame(maxHeight: v.heightFraction > 0.01 ? nil : 0, alignment: .top)
+                .clipped()
         }
-        .clipped()
     }
 }
 

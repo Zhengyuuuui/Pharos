@@ -142,10 +142,10 @@ enum PharosRadius {
 }
 
 enum PharosFont {
-    static let pageTitle = Font.system(.title2, weight: .bold)
-    static let sectionTitle = Font.system(.headline, weight: .semibold)
-    static let metricValue = Font.system(.title, weight: .semibold).monospacedDigit()
-    static let rowLabel = Font.system(.body, weight: .medium)
+    static let pageTitle = Font.system(.title2).weight(.bold)
+    static let sectionTitle = Font.system(.headline).weight(.semibold)
+    static let metricValue = Font.system(.title).weight(.semibold).monospacedDigit()
+    static let rowLabel = Font.system(.body).weight(.medium)
     static let body = Font.system(.body)
     static let caption = Font.system(.caption)
     static let captionDigits = Font.system(.caption).monospacedDigit()

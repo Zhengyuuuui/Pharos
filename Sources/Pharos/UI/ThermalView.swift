@@ -181,7 +181,7 @@ struct ThermalView: View {
                     battery.refreshTelemetry()
                 }
                 tick += 1
-                try? await Task.sleep(for: .milliseconds(800))
+                await Task.sleepSeconds(0.8)
             }
         }
     }
@@ -209,7 +209,7 @@ private struct SensorGridTile: View {
                 .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
                 .animation(.easeInOut(duration: 0.2), value: value)
 
             Text(subtitle)

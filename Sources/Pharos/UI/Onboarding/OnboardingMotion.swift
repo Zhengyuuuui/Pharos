@@ -18,6 +18,7 @@ enum OnboardingMotion {
 
 /// Camera dolly + transient Gaussian blur. At rest (`.identity`) blur is exactly 0 and scale exactly 1,
 /// so Metal skips the offscreen pass once settled. Attach only to the step container, never the window.
+@available(macOS 14.0, *)
 struct OnboardingZoomBlurTransition: Transition {
     let direction: OnboardingNavigationDirection
     let level: OnboardingMotionLevel

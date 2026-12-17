@@ -52,9 +52,15 @@ struct OnboardingView: View {
 
     private var stage: some View {
         ZStack {
-            stepView
-                .id(coordinator.step)
-                .transition(OnboardingZoomBlurTransition(direction: coordinator.direction, level: level))
+            if #available(macOS 14.0, *) {
+                stepView
+                    .id(coordinator.step)
+                    .transition(OnboardingZoomBlurTransition(direction: coordinator.direction, level: level))
+            } else {
+                stepView
+                    .id(coordinator.step)
+                    .transition(.opacity)
+            }
         }
         .animation(OnboardingMotion.stepAnimation(level), value: coordinator.step)
     }

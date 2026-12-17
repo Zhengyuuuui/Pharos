@@ -329,7 +329,7 @@ struct FloatingNotificationPillOverlay: View {
             .padding(.bottom, 18)
             .padding(.horizontal, 24)
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: current.map(\.id))
-            .onChange(of: current.count) { _, count in
+            .onValueChange(of: current.count) { count in
                 if count <= 1 { stackExpanded = false }
             }
         }
@@ -393,7 +393,7 @@ struct PopoverAlertStack: View {
                 }
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.82), value: alerts.count)
-            .onChange(of: alerts.count) { _, count in
+            .onValueChange(of: alerts.count) { count in
                 if count <= 1 { isExpanded = false }
             }
         }

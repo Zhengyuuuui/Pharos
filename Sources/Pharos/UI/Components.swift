@@ -80,12 +80,33 @@ struct PortChips: View {
     var large = false
 
     var body: some View {
-        FlowLayout(spacing: 4) {
+        PharosFlow(spacing: 4, minColumnWidth: large ? 70 : 56) {
             ForEach(ports, id: \.self) { PortChip(port: $0, large: large) }
         }
     }
 }
 
+struct PharosFlow<Content: View>: View {
+    var spacing: CGFloat = 4
+    var minColumnWidth: CGFloat = 95
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            FlowLayout(spacing: spacing) { content() }
+        } else {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: minColumnWidth), spacing: spacing, alignment: .leading)],
+                alignment: .leading,
+                spacing: spacing
+            ) {
+                content()
+            }
+        }
+    }
+}
+
+@available(macOS 13.0, *)
 struct FlowLayout: Layout {
     var spacing: CGFloat = 4
 

@@ -33,7 +33,7 @@ struct PortDistributionView: View {
             .frame(height: plotHeight + PharosSpacing.s + axisInset)
             .accessibilityElement(children: .contain)
             .accessibilityLabel(l10n.portMapAxis)
-            .onChange(of: selectedID) { _, id in
+            .onValueChange(of: selectedID) { id in
                 if id == nil { selection = nil }
             }
         }
@@ -109,16 +109,15 @@ struct PortDistributionView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onContinuousHover { phase in
-            switch phase {
-            case .active(let location):
+        .pharosContinuousHover { point in
+            if let location = point {
                 let cursorX = left + location.x
                 hovering = group.points.min { lhs, rhs in
                     let a = coordinate(lhs, in: plot)
                     let b = coordinate(rhs, in: plot)
                     return hypot(a.x - cursorX, a.y - location.y) < hypot(b.x - cursorX, b.y - location.y)
                 }?.id
-            case .ended:
+            } else {
                 if group.points.contains(where: { $0.id == hovering }) { hovering = nil }
             }
         }
@@ -285,7 +284,7 @@ private struct PortPointDetails: View {
                             .frame(height: rowHeight)
                         } else {
                             VStack(alignment: .leading, spacing: PharosSpacing.xs) {
-                                FlowLayout(spacing: PharosSpacing.s) { portNumbers(points) }
+                                PharosFlow(spacing: PharosSpacing.s, minColumnWidth: 68) { portNumbers(points) }
                                 projectName(first)
                             }
                         }

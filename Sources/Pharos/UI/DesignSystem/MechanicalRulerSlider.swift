@@ -116,9 +116,8 @@ struct MechanicalRulerSlider: View {
                 }
             }
             .contentShape(Rectangle())
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let loc):
+            .pharosContinuousHover { point in
+                if let loc = point {
                     let clampedX = min(max(loc.x, horizontalInset), width - horizontalInset)
                     let tick = tickForX(clampedX)
                     hoverX = clampedX
@@ -132,7 +131,7 @@ struct MechanicalRulerSlider: View {
                             waveStrength = 1.0
                         }
                     }
-                case .ended:
+                } else {
                     hoverX = nil
                     hoveredTick = nil
                     if !isDragging {

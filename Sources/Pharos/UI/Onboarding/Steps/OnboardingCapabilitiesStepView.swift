@@ -119,7 +119,7 @@ struct OnboardingCapabilitiesStepView: View {
                 Spacer()
                 Text("\(demo.memoryPercent)%")
                     .font(PharosFont.metricValue)
-                    .contentTransition(.numericText(value: Double(demo.memoryPercent)))
+                    .pharosNumericTextTransition(value: Double(demo.memoryPercent))
                 PharosTag(demo.memoryHealthy ? l10n.onboardingCapsMemoryHealthy : l10n.onboardingCapsMemoryHigh,
                           tint: demo.memoryHealthy ? PharosColor.success : PharosColor.warning)
             }
@@ -139,7 +139,7 @@ struct OnboardingCapabilitiesStepView: View {
                 Spacer()
                 Text("\(demo.listeningPorts)")
                     .font(PharosFont.metricValue)
-                    .contentTransition(.numericText(value: Double(demo.listeningPorts)))
+                    .pharosNumericTextTransition(value: Double(demo.listeningPorts))
             }
             VStack(spacing: PharosSpacing.s) {
                 OnboardingCollapsibleSection(isExpanded: !demo.isDone(.ports), level: level) {
@@ -159,7 +159,7 @@ struct OnboardingCapabilitiesStepView: View {
                 Image(systemName: on ? "powerplug.fill" : "bolt.fill")
                     .font(.system(size: 20))
                     .foregroundStyle(on ? PharosColor.success : PharosColor.warning)
-                    .contentTransition(.symbolEffect(.replace))
+                    .pharosSymbolReplaceTransition()
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("80% · \(l10n.onboardingCapsPluggedIn)").font(PharosFont.rowLabel)
@@ -167,7 +167,7 @@ struct OnboardingCapabilitiesStepView: View {
                         Text(l10n.onboardingCapsCellCurrent).foregroundStyle(PharosColor.textSecondary)
                         Text(on ? "0 mA" : "+\(demo.cellMilliamps.formatted()) mA")
                             .monospacedDigit()
-                            .contentTransition(.numericText(value: Double(demo.cellMilliamps)))
+                            .pharosNumericTextTransition(value: Double(demo.cellMilliamps))
                     }
                     .font(PharosFont.caption)
                 }
@@ -214,7 +214,7 @@ struct OnboardingCapabilitiesStepView: View {
                 Text(String(format: "%.1f GB", done ? 0 : remaining))
                     .font(PharosFont.metricValue)
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: remaining))
+                    .pharosNumericTextTransition(value: remaining)
                 if done {
                     PharosTag(l10n.onboardingCapsFreed("6.8 GB"), systemImage: "checkmark", tint: PharosColor.success)
                         .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -233,13 +233,13 @@ struct OnboardingCapabilitiesStepView: View {
         return HStack(spacing: PharosSpacing.s) {
             Image(systemName: done ? "checkmark.circle.fill" : icon)
                 .foregroundStyle(done ? PharosColor.success : PharosColor.textSecondary)
-                .contentTransition(.symbolEffect(.replace))
+                .pharosSymbolReplaceTransition()
                 .frame(width: 18)
             Text(title).font(PharosFont.rowLabel).lineLimit(1)
             Text(String(format: "%.1f GB", left))
                 .font(PharosFont.captionDigits)
                 .foregroundStyle(done ? PharosColor.success : PharosColor.textSecondary)
-                .contentTransition(.numericText(value: left))
+                .pharosNumericTextTransition(value: left)
                 .lineLimit(1)
             Spacer(minLength: 4)
             trailing()
@@ -352,7 +352,7 @@ struct OnboardingCapabilitiesStepView: View {
             if !instant {
                 for i in 1...6 {
                     withAnimation(.easeInOut(duration: 0.14)) { cleanupSweep = Double(i) / 6 }
-                    try? await Task.sleep(for: .milliseconds(140))
+                    await Task.sleepSeconds(0.14)
                     if Task.isCancelled { return }
                 }
             }

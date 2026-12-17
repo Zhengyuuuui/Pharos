@@ -138,11 +138,11 @@ struct RunningProjectsSlipsView: View {
                 containerWidth = width
             }
         }
-        .onChange(of: filter) { _, _ in
+        .onValueChange(of: filter) { _ in
             cancelHoverTasks()
             hoveredID = nil
         }
-        .onChange(of: query) { _, _ in
+        .onValueChange(of: query) { _ in
             cancelHoverTasks()
             hoveredID = nil
         }
@@ -285,7 +285,7 @@ struct RunningProjectsSlipsView: View {
         pendingHoverTask?.cancel()
         let dwellMs = hoveredID == nil ? 90 : 45
         pendingHoverTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(dwellMs))
+            await Task.sleepSeconds(Double(dwellMs) / 1000.0)
             guard !Task.isCancelled, isInsideDeck else { return }
             setHovered(id)
         }
@@ -296,7 +296,7 @@ struct RunningProjectsSlipsView: View {
         if reduceMotion {
             hoveredID = id
         } else {
-            withAnimation(.spring(duration: 0.24, bounce: 0.03)) {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.92)) {
                 hoveredID = id
             }
         }
@@ -305,7 +305,7 @@ struct RunningProjectsSlipsView: View {
     private func scheduleCollapse() {
         collapseTask?.cancel()
         collapseTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(150))
+            await Task.sleepSeconds(0.15)
             guard !Task.isCancelled, !isInsideDeck else { return }
             setHovered(nil)
         }

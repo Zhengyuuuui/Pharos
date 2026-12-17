@@ -17,5 +17,6 @@
 ---
 
 ## 版本索引
-- [v3.4.0 — 风扇无感非阻塞接管、Apple Silicon 真实 CPU 采样与孤儿链路诊断、Chrome 预设对齐 (In Progress)](./v3.4.0.md)
+- [v3.5.0 — Universal 双架构 (`arm64 + x86_64`) · macOS 12–26 全系兼容 · App 内置 `pharos` CLI 安装器 · Chrome Profile 本地发现与安全删除 (In Progress)](./v3.5.0.md)
+- [v3.4.0 — 风扇无感非阻塞接管、Apple Silicon 真实 CPU 采样与孤儿链路诊断、Chrome 预设对齐](./v3.4.0.md)
 - [v3.3.0 — 主侧边栏架构重构（解耦电池与风扇）、根治文字截断、闭环 CPU 异常发热排查与菜单栏状态栏符号化渲染](./v3.3.0.md)

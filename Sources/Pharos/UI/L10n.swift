@@ -2531,6 +2531,57 @@ final class L10n: ObservableObject {
     }
     var resetSettingsDone: String { en ? "All settings have been restored to defaults." : "所有设置已恢复为默认值。" }
     var launchAtLoginHelp: String { en ? "Automatically launch Pharos in the menu bar when you log into your Mac." : "在登录 Mac 时自动在菜单栏启动 Pharos。" }
+    var cliCommandTitle: String { en ? "Terminal CLI (pharos)" : "终端命令行 (pharos)" }
+    func cliStatusInstalled(_ linkPath: String) -> String {
+        en ? "Installed at \(linkPath). Run `pharos --mac status` anywhere in Terminal."
+           : "已安装于 \(linkPath)，可在任意终端执行 `pharos --mac status`。"
+    }
+    func cliStatusPointingElsewhere(_ linkPath: String, _ target: String) -> String {
+        en ? "Symlink at \(linkPath) points to \(target). Click Update to point to this app."
+           : "\(linkPath) 当前指向 \(target)，建议点击更新以指向当前应用。"
+    }
+    func cliStatusConflict(_ path: String) -> String {
+        en ? "A non-symlink file already exists at \(path). Remove it before installing."
+           : "\(path) 已存在非软链文件，请手动处理后再安装。"
+    }
+    func cliStatusNotInstalled(_ preferredPath: String, requiresAdmin: Bool) -> String {
+        if requiresAdmin {
+            return en
+                ? "Install `pharos` symlink to \(preferredPath) (prompts for password) to run `pharos --mac status` in Terminal."
+                : "将 `pharos` 软链安装到 \(preferredPath)（需输入开机密码），即可在终端运行 `pharos --mac status`。"
+        }
+        return en
+            ? "Install `pharos` symlink to \(preferredPath) (no password required) to run `pharos --mac status` in Terminal."
+            : "将 `pharos` 软链安装到 \(preferredPath)（免密码直接生效），即可在终端运行 `pharos --mac status`。"
+    }
+    var cliInstallButton: String { en ? "Install Command" : "安装命令" }
+    var cliUpdateButton: String { en ? "Update Symlink" : "更新软链" }
+    var cliRemoveButton: String { en ? "Uninstall" : "卸载" }
+    var cliCopyCommandButton: String { en ? "Copy Command" : "复制命令" }
+    var cliAdminPrompt: String {
+        en ? "Pharos needs permission to link the `pharos` CLI into your system PATH."
+           : "Pharos 需要授权将 `pharos` 命令行工具链接到系统 PATH 目录。"
+    }
+    var cliMoveToApplicationsFirst: String {
+        en ? "Move Pharos.app into /Applications before installing the global CLI command."
+           : "请先将 Pharos.app 拖入「应用程序 (/Applications)」文件夹，再安装终端命令。"
+    }
+    var cliConflictBlocked: String {
+        en ? "Cannot overwrite existing non-symlink file in PATH."
+           : "目标 PATH 已存在普通文件，已跳过安装以免误覆盖。"
+    }
+    func cliInstallSuccess(_ path: String) -> String {
+        en ? "Installed `pharos` CLI at \(path)." : "已在 \(path) 安装 `pharos` 终端命令。"
+    }
+    func cliUninstallSuccess(_ path: String) -> String {
+        en ? "Removed `pharos` CLI symlink from \(path)." : "已从 \(path) 移除 `pharos` 软链。"
+    }
+    func cliOperationFailed(_ reason: String) -> String {
+        en ? "CLI setup failed: \(reason)" : "终端命令配置失败：\(reason)"
+    }
+    var cliManualCommandCopied: String {
+        en ? "Install command copied to clipboard." : "安装命令已复制到剪贴板。"
+    }
     var footerCrafted: String { en ? "By zys" : "由 zys 精心打造" }
     var trafficLightGlassTitle: String { en ? "Traffic Lights Glass Transparency" : "交通灯毛玻璃透明度" }
     var trafficLightGlassHint: String {

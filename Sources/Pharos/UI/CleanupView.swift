@@ -75,7 +75,7 @@ struct CleanupView: View {
                 router.cleanupTargetGroup = nil
             }
         }
-        .onChange(of: router.cleanupTargetGroup) { _, target in
+        .onValueChange(of: router.cleanupTargetGroup) { target in
             if let target {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     activeTab = .caches
@@ -228,7 +228,7 @@ struct CleanupView: View {
                         Text(cleanup.rows.isEmpty ? "–" : ByteFormat.short(bytes))
                             .font(PharosFont.metricValue)
                             .foregroundStyle(bytes == 0 ? PharosColor.textSecondary : PharosColor.textPrimary)
-                            .contentTransition(.numericText())
+                            .pharosNumericTextTransition()
                             .animation(.easeInOut(duration: 0.25), value: bytes)
                         Text(l10n.cacheSize)
                             .font(PharosFont.caption)
@@ -395,7 +395,7 @@ private struct PinnedTempSection: View {
                     Spacer()
                     Text(cleanup.rows.isEmpty ? "–" : ByteFormat.short(bytes))
                         .font(PharosFont.metricValue)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                         .animation(.easeInOut(duration: 0.25), value: bytes)
                 }
 
@@ -478,7 +478,7 @@ private struct CacheGroupSection: View {
                             Text(cleanup.rows.isEmpty ? "–" : ByteFormat.short(bytes))
                                 .font(PharosFont.captionDigits)
                                 .foregroundStyle(bytes == 0 ? PharosColor.textSecondary : PharosColor.textPrimary)
-                                .contentTransition(.numericText())
+                                .pharosNumericTextTransition()
                                 .animation(.easeInOut(duration: 0.25), value: bytes)
                         }
                         .contentShape(Rectangle())
@@ -619,7 +619,7 @@ private struct CleanupRowView: View {
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(bytes == 0 ? Color.secondary : Color.primary)
                     .frame(width: 48, alignment: .trailing)
-                    .contentTransition(.numericText())
+                    .pharosNumericTextTransition()
                     .animation(.easeInOut(duration: 0.25), value: bytes)
 
                 ConfirmButton(title: l10n.cleanRow, icon: "trash", small: true,
@@ -671,7 +671,7 @@ struct ConfirmButton: View {
                     IconButton(systemImage: "xmark", help: l10n.cancel) { armed = false }
                 }
                 .task {
-                    try? await Task.sleep(for: .seconds(4))
+                    await Task.sleepSeconds(4)
                     armed = false
                 }
             } else if prominent {
@@ -688,7 +688,7 @@ struct ConfirmButton: View {
                 .disabled(disabled)
             }
         }
-        .onChange(of: cleanup.isBusy) { _, nowBusy in if nowBusy { armed = false } }
+        .onValueChange(of: cleanup.isBusy) { nowBusy in if nowBusy { armed = false } }
     }
 }
 

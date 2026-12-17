@@ -284,7 +284,7 @@ struct BatteryControlView: View {
                     Text("\(scrubbingLimit ?? battery.targetLimit)%")
                         .font(PharosFont.metricValue)
                         .foregroundStyle(PharosColor.success)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                         .animation(.easeOut(duration: 0.12), value: scrubbingLimit ?? battery.targetLimit)
                 }
 

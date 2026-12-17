@@ -714,10 +714,10 @@ struct AgentOptimizationView: View {
     }
 
     private var profileFailedView: some View {
-        ContentUnavailableView(
+        PharosUnavailableView(
             l10n.unableToProfileDb,
             systemImage: "exclamationmark.triangle",
-            description: Text(l10n.invalidSqliteFileDesc)
+            description: l10n.invalidSqliteFileDesc
         )
         .frame(maxWidth: .infinity, minHeight: 200)
     }

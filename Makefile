@@ -6,11 +6,13 @@ VERSION ?= 3.4.0
 DMG_NAME = $(APP)-$(VERSION).dmg
 DMG_PATH = dist/$(DMG_NAME)
 DMG_STAGE = dist/dmg-stage
+ARCH_FLAGS = --arch arm64 --arch x86_64
+RELEASE_BIN = .build/apple/Products/Release
 
-.PHONY: build test app install install-cli clean icon assets dmg demo-app demo-install
+.PHONY: build test app install install-cli clean icon assets dmg demo-app demo-install verify-arch
 
 build:
-	swift build -c release
+	swift build -c release $(ARCH_FLAGS)
 
 test:
 	swift run pharos-tests
@@ -34,7 +36,7 @@ assets:
 	rm -rf .build/icon-assets && mkdir -p .build/icon-assets
 	@if xcrun --find actool >/dev/null 2>&1 && \
 	    xcrun actool Resources/AppIcon.icon --compile .build/icon-assets --platform macosx \
-	        --minimum-deployment-target 14.0 --app-icon AppIcon \
+	        --minimum-deployment-target 12.0 --app-icon AppIcon \
 	        --output-partial-info-plist .build/icon-assets/partial.plist >/dev/null 2>&1 && \
 	    test -f .build/icon-assets/Assets.car; then \
 	    echo "actool: built Assets.car (light + dark icon)"; \
@@ -46,11 +48,11 @@ assets:
 app: build assets
 	rm -rf $(DIST)
 	mkdir -p $(DIST)/Contents/MacOS $(DIST)/Contents/Resources
-	cp .build/release/$(APP) $(DIST)/Contents/MacOS/$(APP)
+	cp $(RELEASE_BIN)/$(APP) $(DIST)/Contents/MacOS/$(APP)
 	# Optional fan-control helper; only installed if the user asks (Thermal page).
-	cp .build/release/pharos-fand $(DIST)/Contents/MacOS/pharos-fand
+	cp $(RELEASE_BIN)/pharos-fand $(DIST)/Contents/MacOS/pharos-fand
 	# Optional battery-control helper; only installed if the user asks (Battery page).
-	cp .build/release/pharos-battd $(DIST)/Contents/MacOS/pharos-battd
+	cp $(RELEASE_BIN)/pharos-battd $(DIST)/Contents/MacOS/pharos-battd
 	# Strip Mach-O symbols to reduce binary footprint by >50% before codesigning
 	strip -u -r $(DIST)/Contents/MacOS/$(APP)
 	strip -u -r $(DIST)/Contents/MacOS/pharos-fand
@@ -60,7 +62,16 @@ app: build assets
 	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png Sources/Pharos/Resources/FavoritesLauncherStamp.jpg $(DIST)/Contents/Resources/
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns $(DIST)/Contents/Resources/PharosDark.icns; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car $(DIST)/Contents/Resources/Assets.car; fi
+	codesign --force --sign - $(DIST)/Contents/MacOS/pharos-fand
+	codesign --force --sign - $(DIST)/Contents/MacOS/pharos-battd
 	codesign --force --sign - $(DIST)
+
+verify-arch: app
+	@for bin in $(DIST)/Contents/MacOS/$(APP) $(DIST)/Contents/MacOS/pharos-fand $(DIST)/Contents/MacOS/pharos-battd; do \
+		lipo -info "$$bin"; \
+		lipo "$$bin" -verify_arch arm64 x86_64; \
+	done
+	codesign --verify --deep --strict $(DIST)
 
 dmg: app
 	rm -rf $(DMG_STAGE) $(DMG_PATH) dist/$(APP).dmg
@@ -96,9 +107,9 @@ install-cli:
 demo-app: build assets
 	rm -rf "$(DEMO_DIST)"
 	mkdir -p "$(DEMO_DIST)/Contents/MacOS" "$(DEMO_DIST)/Contents/Resources"
-	cp .build/release/$(APP) "$(DEMO_DIST)/Contents/MacOS/$(DEMO_APP)"
-	cp .build/release/pharos-fand "$(DEMO_DIST)/Contents/MacOS/pharos-fand"
-	cp .build/release/pharos-battd "$(DEMO_DIST)/Contents/MacOS/pharos-battd"
+	cp $(RELEASE_BIN)/$(APP) "$(DEMO_DIST)/Contents/MacOS/$(DEMO_APP)"
+	cp $(RELEASE_BIN)/pharos-fand "$(DEMO_DIST)/Contents/MacOS/pharos-fand"
+	cp $(RELEASE_BIN)/pharos-battd "$(DEMO_DIST)/Contents/MacOS/pharos-battd"
 	strip -u -r "$(DEMO_DIST)/Contents/MacOS/$(DEMO_APP)"
 	strip -u -r "$(DEMO_DIST)/Contents/MacOS/pharos-fand"
 	strip -u -r "$(DEMO_DIST)/Contents/MacOS/pharos-battd"
@@ -110,6 +121,8 @@ demo-app: build assets
 	cp Sources/Pharos/Resources/FavoritesLauncherFolder*.png Sources/Pharos/Resources/FavoritesLauncherStamp.jpg "$(DEMO_DIST)/Contents/Resources/"
 	if [ -f Resources/PharosDark.icns ]; then cp Resources/PharosDark.icns "$(DEMO_DIST)/Contents/Resources/PharosDark.icns"; fi
 	if [ -f .build/icon-assets/Assets.car ]; then cp .build/icon-assets/Assets.car "$(DEMO_DIST)/Contents/Resources/Assets.car"; fi
+	codesign --force --sign - "$(DEMO_DIST)/Contents/MacOS/pharos-fand"
+	codesign --force --sign - "$(DEMO_DIST)/Contents/MacOS/pharos-battd"
 	codesign --force --sign - "$(DEMO_DIST)"
 
 demo-install: demo-app

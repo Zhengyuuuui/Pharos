@@ -133,9 +133,18 @@ private struct AgentOverviewPage: View {
             }
             .frame(maxWidth: .infinity, minHeight: 180)
         } else {
-            ContentUnavailableView(l10n.noAgentDbsFound, systemImage: "bubble.left.and.text.bubble.right",
-                                   description: Text(l10n.noAgentDbsFoundDesc))
+            if #available(macOS 14.0, *) {
+                ContentUnavailableView(l10n.noAgentDbsFound, systemImage: "bubble.left.and.text.bubble.right",
+                                       description: Text(l10n.noAgentDbsFoundDesc))
+                    .frame(maxWidth: .infinity, minHeight: 180)
+            } else {
+                PharosEmptyState(
+                    title: l10n.noAgentDbsFound,
+                    systemImage: "bubble.left.and.text.bubble.right",
+                    message: l10n.noAgentDbsFoundDesc
+                )
                 .frame(maxWidth: .infinity, minHeight: 180)
+            }
         }
     }
 
@@ -166,7 +175,7 @@ private struct AgentOverviewPage: View {
 
             if !store.inactiveEditors.isEmpty {
                 DisclosureGroup(isExpanded: $showInactive) {
-                    FlowLayout(spacing: 6) {
+                    PharosFlow(spacing: 6, minColumnWidth: 110) {
                         ForEach(store.inactiveEditors) { ed in
                             HStack(spacing: 5) {
                                 AgentEditorIconView(editor: ed, size: 14)
@@ -362,7 +371,11 @@ struct AgentStorageChartView: View {
 
                 if !store.chartCollapsed {
                     legend(summaries)
-                    if mode == .total { totalChart(summaries) } else { breakdownChart(summaries) }
+                    if #available(macOS 13.0, *) {
+                        if mode == .total { totalChart(summaries) } else { breakdownChart(summaries) }
+                    } else {
+                        legacyBarList(summaries)
+                    }
                 }
             }
         }
@@ -394,7 +407,7 @@ struct AgentStorageChartView: View {
 
     private func legend(_ summaries: [AgentEditorSummary]) -> some View {
         let total = Double(max(1, store.totalSize))
-        return FlowLayout(spacing: 8) {
+        return PharosFlow(spacing: 8, minColumnWidth: 130) {
             ForEach(summaries) { s in
                 Button {
                     withAnimation(.easeInOut(duration: 0.22)) {
@@ -418,6 +431,39 @@ struct AgentStorageChartView: View {
         }
     }
 
+    private func legacyBarList(_ summaries: [AgentEditorSummary]) -> some View {
+        let maxBytes = max(1, summaries.map(\.totalBytes).max() ?? 1)
+        return VStack(spacing: 7) {
+            ForEach(summaries) { s in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        store.selectedEditor = s.editor
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(s.editor.displayName)
+                            .font(.system(size: 11))
+                            .lineLimit(1)
+                            .frame(width: 110, alignment: .leading)
+                        GeometryReader { geo in
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(s.editor.themeColor.opacity(0.88))
+                                .frame(width: max(4, geo.size.width * (Double(s.totalBytes) / Double(maxBytes))))
+                        }
+                        .frame(height: 12)
+                        Text("\(ByteFormat.disk(s.totalBytes)) (\(l10n.agentDbCount(s.databaseCount)))")
+                            .font(.system(size: 10).monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 110, alignment: .trailing)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @available(macOS 13.0, *)
     private func totalChart(_ summaries: [AgentEditorSummary]) -> some View {
         let maxMB = summaries.map { Double($0.totalBytes) / 1_048_576.0 }.max() ?? 10.0
         return Chart(summaries) { s in
@@ -453,6 +499,7 @@ struct AgentStorageChartView: View {
         .frame(height: max(120, CGFloat(summaries.count) * 28 + 40))
     }
 
+    @available(macOS 13.0, *)
     private func breakdownChart(_ summaries: [AgentEditorSummary]) -> some View {
         let maxMB = summaries.map { Double($0.totalBytes) / 1_048_576.0 }.max() ?? 10.0
         let segments = summaries.flatMap { s -> [ScopeSegment] in
@@ -490,6 +537,7 @@ struct AgentStorageChartView: View {
         .frame(height: max(130, CGFloat(summaries.count) * 28 + 50))
     }
 
+    @available(macOS 13.0, *)
     private var mbAxis: some AxisContent {
         AxisMarks(values: .automatic(desiredCount: 4)) { v in
             AxisGridLine()
@@ -504,6 +552,7 @@ struct AgentStorageChartView: View {
         }
     }
 
+    @available(macOS 13.0, *)
     private var editorAxis: some AxisContent {
         AxisMarks { v in
             AxisValueLabel {

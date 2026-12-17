@@ -203,7 +203,7 @@ private struct VolumeCard: View {
                 }
                 .font(PharosFont.captionDigits)
 
-                Grid(alignment: .leading, horizontalSpacing: PharosSpacing.m, verticalSpacing: PharosSpacing.xs) {
+                VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                     if let f = v.format { row(l10n.diskFormat, f) }
                     if let c = v.connection { row(l10n.diskConnection, c) }
                     row(l10n.diskMountPoint, v.path)
@@ -213,8 +213,11 @@ private struct VolumeCard: View {
     }
 
     private func row(_ title: String, _ value: String) -> some View {
-        GridRow {
-            Text(title).font(PharosFont.caption).foregroundStyle(PharosColor.textSecondary)
+        HStack(spacing: PharosSpacing.m) {
+            Text(title)
+                .font(PharosFont.caption)
+                .foregroundStyle(PharosColor.textSecondary)
+                .frame(width: 78, alignment: .leading)
             Text(value).font(PharosFont.technical).textSelection(.enabled).lineLimit(1)
         }
     }

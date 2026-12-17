@@ -1,6 +1,5 @@
 import PharosCore
 import SwiftUI
-import ServiceManagement
 
 /// Settings → Browsers: which Chromium browsers are installed, which appear on
 /// the instances page, and which one "New Instance" uses.
@@ -168,7 +167,7 @@ struct SettingsForm: View {
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
     @AppStorage("pharos.trafficLightGlassTransparency") private var trafficLightGlassTransparency: Double = 0.75
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = LoginItemCompat.isEnabled
     @State private var loginError: String? = nil
 
     var body: some View {
@@ -238,17 +237,13 @@ struct SettingsForm: View {
 
             Toggle(l10n.launchAtLogin, isOn: $launchAtLogin)
                 .font(.system(size: 12))
-                .onChange(of: launchAtLogin) { _, enabled in
+                .onValueChange(of: launchAtLogin) { enabled in
                     do {
-                        if enabled {
-                            try SMAppService.mainApp.register()
-                        } else {
-                            try SMAppService.mainApp.unregister()
-                        }
+                        try LoginItemCompat.setEnabled(enabled)
                         loginError = nil
                     } catch {
                         loginError = l10n.loginError
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                        launchAtLogin = LoginItemCompat.isEnabled
                     }
                 }
 
@@ -310,13 +305,14 @@ struct MainSettingsView: View {
     @ObservedObject private var updateStore = UpdateStore.shared
     @ObservedObject private var fanStore = FanStore.shared
     @ObservedObject private var battery = BatteryStore.shared
+    @ObservedObject private var cliInstaller = CLIInstaller.shared
 
     @AppStorage("pharos.gauge3DAcceleration") private var gauge3DAcceleration: Bool = true
     @AppStorage("pharos.popoverGaussianBlur") private var popoverGaussianBlur: Bool = true
     @AppStorage("pharos.trafficLightGlassTransparency") private var trafficLightGlassTransparency: Double = 0.75
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = LoginItemCompat.isEnabled
     @State private var loginError: String? = nil
     @State private var backupMessage: String? = nil
     @State private var showResetAlert = false
@@ -386,17 +382,13 @@ struct MainSettingsView: View {
                         ) {
                             Toggle("", isOn: $launchAtLogin)
                                 .labelsHidden()
-                                .onChange(of: launchAtLogin) { _, enabled in
+                                .onValueChange(of: launchAtLogin) { enabled in
                                     do {
-                                        if enabled {
-                                            try SMAppService.mainApp.register()
-                                        } else {
-                                            try SMAppService.mainApp.unregister()
-                                        }
+                                        try LoginItemCompat.setEnabled(enabled)
                                         loginError = nil
                                     } catch {
                                         loginError = l10n.loginError
-                                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                                        launchAtLogin = LoginItemCompat.isEnabled
                                     }
                                 }
                         }
@@ -442,8 +434,58 @@ struct MainSettingsView: View {
                             Toggle("", isOn: $store.showSystem)
                                 .labelsHidden()
                         }
+
+                        PharosListDivider()
+
+                        // Terminal CLI (`pharos`)
+                        PharosSettingRow(
+                            title: l10n.cliCommandTitle,
+                            systemImage: "terminal",
+                            caption: cliStatusCaption
+                        ) {
+                            HStack(spacing: PharosSpacing.xs) {
+                                switch cliInstaller.status {
+                                case .installed:
+                                    Button(l10n.cliRemoveButton) {
+                                        cliInstaller.uninstall()
+                                    }
+                                    .buttonStyle(.pharos)
+                                    .controlSize(.small)
+                                    .disabled(cliInstaller.busy)
+                                case .pointingElsewhere:
+                                    Button(l10n.cliUpdateButton) {
+                                        cliInstaller.install()
+                                    }
+                                    .buttonStyle(.pharosPrimary)
+                                    .controlSize(.small)
+                                    .disabled(cliInstaller.busy)
+                                case .conflictFile:
+                                    Button(l10n.cliCopyCommandButton) {
+                                        cliInstaller.copyManualCommand()
+                                    }
+                                    .buttonStyle(.pharos)
+                                    .controlSize(.small)
+                                case .notInstalled:
+                                    Button(l10n.cliInstallButton) {
+                                        cliInstaller.install()
+                                    }
+                                    .buttonStyle(.pharosPrimary)
+                                    .controlSize(.small)
+                                    .disabled(cliInstaller.busy)
+                                }
+                            }
+                        }
+
+                        if let cliMsg = cliInstaller.feedbackMessage {
+                            PharosBanner(kind: cliInstaller.feedbackIsError ? .warning : .success, text: cliMsg) {
+                                IconButton(systemImage: "xmark", help: l10n.dismiss) {
+                                    cliInstaller.feedbackMessage = nil
+                                }
+                            }
+                        }
                     }
                 }
+                .onAppear { cliInstaller.refresh() }
             }
 
             // 4. Menu Bar & Visuals (Sparkles icon)
@@ -1055,8 +1097,8 @@ struct MainSettingsView: View {
                 UserDefaults.standard.removeObject(forKey: "popoverTab")
                 // OnboardingPolicy.completedVersionKey is deliberately kept: resetting preferences must not re-trigger onboarding.
                 if launchAtLogin {
-                    try? SMAppService.mainApp.unregister()
-                    launchAtLogin = SMAppService.mainApp.status == .enabled
+                    LoginItemCompat.disableQuietly()
+                    launchAtLogin = LoginItemCompat.isEnabled
                 }
                 loginError = nil
                 backupMessage = l10n.resetSettingsDone
@@ -1067,6 +1109,19 @@ struct MainSettingsView: View {
     }
 
     // MARK: - About & Software Update Helpers
+
+    private var cliStatusCaption: String {
+        switch cliInstaller.status {
+        case .installed(let linkPath, _):
+            return l10n.cliStatusInstalled(linkPath)
+        case .pointingElsewhere(let linkPath, let target):
+            return l10n.cliStatusPointingElsewhere(linkPath, target)
+        case .conflictFile(let path):
+            return l10n.cliStatusConflict(path)
+        case .notInstalled(let preferredPath, let requiresAdmin):
+            return l10n.cliStatusNotInstalled(preferredPath, requiresAdmin: requiresAdmin)
+        }
+    }
 
     private var updateStatusSubtitle: String {
         switch updateStore.state {

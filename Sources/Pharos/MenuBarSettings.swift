@@ -388,6 +388,10 @@ final class MenuBarSettings: ObservableObject {
 
     /// MenuBarExtra has no API to open its popover, so click its status item button.
     static func togglePopover() {
+        if let legacy = LegacyStatusBarController.shared {
+            legacy.toggle()
+            return
+        }
         func find(_ view: NSView?) -> NSStatusBarButton? {
             guard let view else { return nil }
             if let button = view as? NSStatusBarButton { return button }

@@ -180,10 +180,10 @@ struct MainWindowView: View {
             heavyCacheEvictionTask = nil
             store.viewDisappeared()
         }
-        .onChange(of: selection) { _, currentSelection in
+        .onValueChange(of: selection) { currentSelection in
             heavyCacheEvictionTask?.cancel()
             heavyCacheEvictionTask = Task { @MainActor in
-                try? await Task.sleep(for: .seconds(30))
+                await Task.sleepSeconds(30)
                 guard !Task.isCancelled else { return }
                 if currentSelection != .agentChats,
                    !agentStore.isScanning,
@@ -199,12 +199,12 @@ struct MainWindowView: View {
                 }
             }
         }
-        .onChange(of: router.request) { _, request in
+        .onValueChange(of: router.request) { request in
             guard let request else { return }
             selection = request
             router.request = nil
         }
-        .onChange(of: store.lastScan) { _, _ in
+        .onValueChange(of: store.lastScan) { _ in
             workspaces.recordPorts(workspaces.running(in: store.projects))
         }
     }
@@ -523,8 +523,8 @@ struct MainWindowView: View {
                 if let project = store.project(id: id) {
                     ProjectDetailView(project: project)
                 } else {
-                    ContentUnavailableView(l10n.noProjects, systemImage: "network.slash",
-                                           description: Text(l10n.noProjectsDesc))
+                    PharosUnavailableView(l10n.noProjects, systemImage: "network.slash",
+                                          description: l10n.noProjectsDesc)
                 }
             case .customize:
                 CustomizePopoverView()
@@ -532,11 +532,11 @@ struct MainWindowView: View {
                 MainSettingsView()
             case nil:
                 if store.projects.isEmpty && store.lastScan != nil {
-                    ContentUnavailableView(l10n.noProjects, systemImage: "network.slash",
-                                           description: Text(l10n.noProjectsDesc))
+                    PharosUnavailableView(l10n.noProjects, systemImage: "network.slash",
+                                          description: l10n.noProjectsDesc)
                 } else {
-                    ContentUnavailableView(l10n.selectProject, systemImage: "shippingbox",
-                                           description: Text(l10n.selectProjectDesc))
+                    PharosUnavailableView(l10n.selectProject, systemImage: "shippingbox",
+                                          description: l10n.selectProjectDesc)
                 }
             }
         }

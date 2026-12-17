@@ -47,13 +47,13 @@ struct MemoryCompositionBar: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(l10n.used) \(ByteFormat.short(stats.used))")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                         .animation(.easeInOut(duration: 0.2), value: stats.used)
                     Spacer()
                     Text("\(l10n.availableMemory) \(ByteFormat.short(stats.available))")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
                         .foregroundStyle(.green)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                         .animation(.easeInOut(duration: 0.2), value: stats.available)
                 }
             }
@@ -99,7 +99,7 @@ struct MemoryCompositionBar: View {
                     Text("\(s.name) \(ByteFormat.short(s.bytes))")
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                         .animation(.easeInOut(duration: 0.2), value: s.bytes)
                 }
             }
@@ -115,6 +115,21 @@ struct SystemTrendChart: View {
     var compact = false
 
     var body: some View {
+        if #available(macOS 13.0, *) {
+            chartsBody
+        } else {
+            LegacyLineTrendCanvas(
+                values: samples.map { ChartFormat.gb($0.systemUsed) },
+                maxValue: max(1, ChartFormat.gb(total)),
+                color: .blue,
+                unitLabel: "G",
+                compact: compact
+            )
+        }
+    }
+
+    @available(macOS 13.0, *)
+    private var chartsBody: some View {
         Chart(samples) { s in
             AreaMark(x: .value(l10n.time, s.date),
                      y: .value(l10n.used, ChartFormat.gb(s.systemUsed)))
@@ -151,8 +166,42 @@ struct DevTrendChart: View {
     var compact = false
 
     var body: some View {
+        if #available(macOS 13.0, *) {
+            chartsBody
+        } else {
+            let (names, points) = history.projectSeries(limit: limit, otherName: l10n.other)
+            let totalsByDate: [Double] = {
+                var byDate: [Date: Double] = [:]
+                for p in points { byDate[p.date, default: 0] += ChartFormat.mb(p.bytes) }
+                return byDate.keys.sorted().compactMap { byDate[$0] }
+            }()
+            VStack(alignment: .leading, spacing: 6) {
+                LegacyLineTrendCanvas(
+                    values: totalsByDate,
+                    maxValue: max(1, totalsByDate.max() ?? 1),
+                    color: .indigo,
+                    unitLabel: "M",
+                    compact: compact
+                )
+                if !compact && !names.isEmpty {
+                    let colors = Palette.colors(names.count)
+                    HStack(spacing: 10) {
+                        ForEach(Array(names.prefix(4).enumerated()), id: \.offset) { idx, name in
+                            HStack(spacing: 4) {
+                                Circle().fill(colors[idx]).frame(width: 6, height: 6)
+                                Text(name).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @available(macOS 13.0, *)
+    private var chartsBody: some View {
         let (names, points) = history.projectSeries(limit: limit, otherName: l10n.other)
-        Chart(points, id: \.self) { p in
+        return Chart(points, id: \.self) { p in
             AreaMark(x: .value(l10n.time, p.date),
                      y: .value("MB", ChartFormat.mb(p.bytes)),
                      stacking: .standard)
@@ -188,8 +237,28 @@ struct ProjectMemoryBars: View {
 
     var body: some View {
         let sorted = projects.sorted { $0.memoryBytes > $1.memoryBytes }
+        if #available(macOS 13.0, *) {
+            chartsBody(sorted)
+        } else {
+            let maxBytes = max(1, sorted.map(\.memoryBytes).max() ?? 1)
+            let colors = Palette.colors(sorted.count)
+            VStack(spacing: 6) {
+                ForEach(Array(sorted.enumerated()), id: \.element.id) { idx, p in
+                    LegacyHorizontalBarRow(
+                        label: p.name,
+                        valueText: ByteFormat.short(p.memoryBytes),
+                        fraction: Double(p.memoryBytes) / Double(maxBytes),
+                        color: colors[idx]
+                    )
+                }
+            }
+        }
+    }
+
+    @available(macOS 13.0, *)
+    private func chartsBody(_ sorted: [Project]) -> some View {
         let names = sorted.map(\.name)
-        Chart(sorted) { p in
+        return Chart(sorted) { p in
             BarMark(x: .value("MB", ChartFormat.mb(p.memoryBytes)),
                     y: .value(l10n.project, p.name))
                 .foregroundStyle(by: .value(l10n.project, p.name))
@@ -218,6 +287,25 @@ struct TopAppsChart: View {
     let apps: [AppUsage]
 
     var body: some View {
+        if #available(macOS 13.0, *) {
+            chartsBody
+        } else {
+            let maxBytes = max(1, apps.map(\.memoryBytes).max() ?? 1)
+            VStack(spacing: 6) {
+                ForEach(apps) { a in
+                    LegacyHorizontalBarRow(
+                        label: a.name,
+                        valueText: ByteFormat.short(a.memoryBytes),
+                        fraction: Double(a.memoryBytes) / Double(maxBytes),
+                        color: .accentColor
+                    )
+                }
+            }
+        }
+    }
+
+    @available(macOS 13.0, *)
+    private var chartsBody: some View {
         Chart(apps) { a in
             BarMark(x: .value("MB", ChartFormat.mb(a.memoryBytes)),
                     y: .value(l10n.application, a.name))
@@ -268,5 +356,82 @@ enum Palette {
 
     static func colors(_ n: Int) -> [Color] {
         (0..<max(n, 1)).map { base[$0 % base.count] }
+    }
+}
+
+/// Pure SwiftUI/Canvas trend fallback used on macOS 12 Monterey where Swift Charts is unavailable.
+private struct LegacyLineTrendCanvas: View {
+    let values: [Double]
+    let maxValue: Double
+    let color: Color
+    let unitLabel: String
+    let compact: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(1, geo.size.width)
+            let h = max(1, geo.size.height)
+            ZStack(alignment: .topLeading) {
+                Canvas { ctx, size in
+                    guard values.count >= 2, maxValue > 0 else { return }
+                    var line = Path()
+                    var area = Path()
+                    let stepX = size.width / CGFloat(values.count - 1)
+                    for (idx, val) in values.enumerated() {
+                        let x = CGFloat(idx) * stepX
+                        let norm = max(0, min(1, val / maxValue))
+                        let y = size.height - CGFloat(norm) * (size.height - 6) - 3
+                        let pt = CGPoint(x: x, y: y)
+                        if idx == 0 {
+                            line.move(to: pt)
+                            area.move(to: CGPoint(x: x, y: size.height))
+                            area.addLine(to: pt)
+                        } else {
+                            line.addLine(to: pt)
+                            area.addLine(to: pt)
+                        }
+                    }
+                    area.addLine(to: CGPoint(x: size.width, y: size.height))
+                    area.closeSubpath()
+                    ctx.fill(area, with: .color(color.opacity(0.22)))
+                    ctx.stroke(line, with: .color(color), lineWidth: 1.75)
+                }
+                if !compact, let peak = values.max() {
+                    Text("\(Int(peak.rounded()))\(unitLabel)")
+                        .font(.system(size: 9.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(3)
+                }
+            }
+            .frame(width: w, height: h)
+        }
+        .background(Color.primary.opacity(0.03))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+private struct LegacyHorizontalBarRow: View {
+    let label: String
+    let valueText: String
+    let fraction: Double
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .frame(width: 110, alignment: .leading)
+            GeometryReader { geo in
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(color.opacity(0.85))
+                    .frame(width: max(3, geo.size.width * max(0, min(1, fraction))))
+            }
+            .frame(height: 10)
+            Text(valueText)
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
+        }
     }
 }

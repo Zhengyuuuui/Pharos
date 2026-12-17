@@ -38,7 +38,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         let hosting = NSHostingController(
             rootView: OnboardingView(coordinator: coordinator).environmentObject(store)
         )
-        hosting.sizingOptions = []
+        if #available(macOS 13.0, *) {
+            hosting.sizingOptions = []
+        }
         let w = OnboardingWindow(
             contentRect: NSRect(origin: .zero, size: Self.contentSize),
             styleMask: [.titled, .closable, .fullSizeContentView],

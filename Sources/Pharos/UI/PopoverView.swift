@@ -212,7 +212,7 @@ struct PopoverTabsContent: View {
                         })
                         .pharosSlimScroller()
                 }
-                .scrollDisabled(!isScrollNeeded)
+                .pharosScrollDisabled(!isScrollNeeded)
                 // Grow with the content, scroll past maxH pt.
                 .frame(height: min(max(contentHeight, 40), maxH))
                 .animation(isBlurActive ? .spring(response: 0.28, dampingFraction: 0.85) : nil, value: contentHeight)
@@ -222,7 +222,7 @@ struct PopoverTabsContent: View {
                 .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
             }
         }
-        .onChange(of: current) { _, _ in
+        .onValueChange(of: current) { _ in
             guard isBlurActive else { return }
             switchTask?.cancel()
             switchTask = Task { @MainActor in

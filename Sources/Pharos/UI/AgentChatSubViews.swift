@@ -1,5 +1,4 @@
 import AppKit
-import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 import PharosCore
@@ -663,13 +662,16 @@ struct AgentConversationRow: View {
     }
 
     private var details: some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             field(l10n.agentConvTitle, c.title)
             if let mode = c.mode { field(l10n.agentConvMode, mode) }
             if let n = c.messageCount { field(l10n.agentConvMessages, "\(n)") }
             if let d = c.createdAt { field(l10n.agentConvCreated, d.formatted(date: .abbreviated, time: .shortened)) }
-            GridRow {
-                Text(l10n.agentConvDatabase).font(.system(size: 10)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+            HStack(alignment: .top, spacing: 12) {
+                Text(l10n.agentConvDatabase)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 76, alignment: .trailing)
                 HStack(spacing: 6) {
                     Text("\(ref.databaseName) — \(ref.databasePath)")
                         .font(.system(size: 10.5, design: .monospaced))
@@ -709,8 +711,11 @@ struct AgentConversationRow: View {
     }
 
     private func field(_ label: String, _ value: String, mono: Bool = false) -> some View {
-        GridRow {
-            Text(label).font(.system(size: 10)).foregroundStyle(.secondary).gridColumnAlignment(.trailing)
+        HStack(alignment: .top, spacing: 12) {
+            Text(label)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .frame(width: 76, alignment: .trailing)
             Text(value)
                 .font(.system(size: 10.5, design: mono ? .monospaced : .default))
                 .textSelection(.enabled)

@@ -128,17 +128,17 @@ struct BrowserNetworkView: View {
                 router.editingPresetId = nil
             }
         }
-        .onChange(of: router.editingPresetId) { _, id in
+        .onValueChange(of: router.editingPresetId) { id in
             if let id {
                 editing = id
                 router.editingPresetId = nil
             }
         }
-        .onChange(of: store.lastScan) { _, _ in
+        .onValueChange(of: store.lastScan) { _ in
             chrome.loadProfileNames(entries.map(\.config.profileKey))
             chrome.refreshDiscoveredProfiles(running: store.chrome)
         }
-        .onChange(of: chrome.presets) { _, _ in
+        .onValueChange(of: chrome.presets) { _ in
             chrome.refreshDiscoveredProfiles(running: store.chrome)
         }
     }
@@ -241,7 +241,7 @@ private struct ChromeCard: View {
                     actions
                 }
 
-                Grid(alignment: .leading, horizontalSpacing: PharosSpacing.m, verticalSpacing: PharosSpacing.xs) {
+                VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                     if c.browser != .chrome { row(l10n.browserTitle, c.browser.appName, mono: false) }
                     row(l10n.profileFolder, c.isDefaultProfile ? l10n.defaultProfile : c.profileKey, mono: !c.isDefaultProfile)
                     row(l10n.proxy, c.proxyServer ?? l10n.proxyFollowSystemDesc, mono: c.proxyServer != nil)
@@ -588,7 +588,7 @@ private struct ChromeCard: View {
             }
             let modeName = modeDisplayName(target)
             withAnimation { hotSwitchToast = l10n.relaunchSuccessToast(modeName) }
-            try? await Task.sleep(for: .seconds(2.5))
+            await Task.sleepSeconds(2.5)
             withAnimation { hotSwitchToast = nil }
         }
     }
@@ -642,7 +642,7 @@ private struct ChromeCard: View {
                     let ok = await clash.switchProxy(groupName: config.dedicatedGroupName, nodeName: name)
                     if ok {
                         withAnimation { hotSwitchToast = l10n.proxyNodeSwitchedToast(name, port) }
-                        try? await Task.sleep(for: .seconds(2.5))
+                        await Task.sleepSeconds(2.5)
                         withAnimation { hotSwitchToast = nil }
                     }
                 }
@@ -761,7 +761,7 @@ private struct ChromeCard: View {
                 Button {
                     chrome.startWithNodeCheck(entry.config, running: store.chrome, listening: store.state.listeningPorts)
                     Task {
-                        try? await Task.sleep(for: .seconds(1))
+                        await Task.sleepSeconds(1)
                         await store.refresh()
                     }
                 } label: {
@@ -812,8 +812,11 @@ private struct ChromeCard: View {
     }
 
     private func row(_ title: String, _ value: String, mono: Bool) -> some View {
-        GridRow {
-            Text(title).font(.system(size: 10)).foregroundStyle(.secondary)
+        HStack(spacing: PharosSpacing.m) {
+            Text(title)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .frame(width: 88, alignment: .leading)
             Text(value)
                 .font(mono ? .system(size: 10.5, design: .monospaced) : .system(size: 11))
                 .textSelection(.enabled)
@@ -1049,7 +1052,7 @@ private struct LaunchCommandRow: View {
                 .controlSize(.mini)
                 .task(id: copied) {
                     guard copied else { return }
-                    try? await Task.sleep(for: .seconds(1.5))
+                    await Task.sleepSeconds(1.5)
                     copied = false
                 }
             }
@@ -1161,7 +1164,7 @@ private struct PopoverChromeRow: View {
                 IconButton(systemImage: "play.fill", help: l10n.startChrome, tint: PharosColor.textPrimary) {
                     chrome.startWithNodeCheck(entry.config, running: store.chrome, listening: store.state.listeningPorts)
                     Task {
-                        try? await Task.sleep(for: .seconds(1))
+                        await Task.sleepSeconds(1)
                         await store.refresh()
                     }
                 }

@@ -5,7 +5,7 @@ let lang: [SwiftSetting] = [.swiftLanguageMode(.v5)]
 
 let package = Package(
     name: "Pharos",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v12)],
     targets: [
         .target(name: "PharosCore", swiftSettings: lang),
         .executableTarget(name: "Pharos", dependencies: ["PharosCore"],

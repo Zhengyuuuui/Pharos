@@ -153,7 +153,7 @@ struct StatCard: View {
                 .foregroundStyle(tint)
             Text(value)
                 .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
                 .animation(.easeInOut(duration: 0.25), value: value)
             if let detail {
                 Text(detail)

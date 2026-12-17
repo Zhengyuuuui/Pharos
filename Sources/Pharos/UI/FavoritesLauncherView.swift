@@ -86,7 +86,7 @@ struct FavoritesLauncherView: View {
                 .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
                 .pharosSlimScroller(.horizontal)
             }
-            .scrollIndicators(.visible, axes: .horizontal)
+            .pharosVisibleHorizontalScrollIndicators()
         }
         .frame(height: 112)
     }
@@ -163,11 +163,16 @@ private struct FavoriteLauncherPreview: View {
                     .popover(isPresented: $showingPorts, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: PharosSpacing.s) {
                             Text(l10n.ports).font(PharosFont.sectionTitle)
-                            ViewThatFits(in: .vertical) {
-                                PortChips(ports: ports, large: true).fixedSize(horizontal: false, vertical: true)
+                            if #available(macOS 13.0, *) {
+                                ViewThatFits(in: .vertical) {
+                                    PortChips(ports: ports, large: true).fixedSize(horizontal: false, vertical: true)
+                                    ScrollView { PortChips(ports: ports, large: true) }
+                                }
+                                .frame(maxHeight: 168)
+                            } else {
                                 ScrollView { PortChips(ports: ports, large: true) }
+                                    .frame(maxHeight: 168)
                             }
-                            .frame(maxHeight: 168)
                         }
                         .frame(width: 240, alignment: .leading)
                         .padding(PharosSpacing.l)
@@ -196,7 +201,7 @@ private struct FavoriteLauncherPreview: View {
                 }
                 .frame(width: 272, alignment: .leading)
                 .padding(PharosSpacing.l)
-                .defaultFocus($commandFocused, true)
+                .pharosDefaultFocus($commandFocused, true)
             }
         } else {
             Button(l10n.openInTerminal) { workspaces.openInTerminal(favorite) }

@@ -196,14 +196,14 @@ struct VerticalMechanicalWheel: View {
         .onAppear {
             continuousIndex = index(for: value)
         }
-        .onChange(of: value) { _, newValue in
+        .onValueChange(of: value) { newValue in
             if !isDragging && scrollCommitTask == nil {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
                     continuousIndex = index(for: newValue)
                 }
             }
         }
-        .onChange(of: range) { _, _ in
+        .onValueChange(of: range) { _ in
             if !isDragging && scrollCommitTask == nil {
                 continuousIndex = index(for: value)
             }
