@@ -15,6 +15,8 @@ public struct DiskVolume: Identifiable, Hashable, Sendable {
     public let total: UInt64
     /// Matches Finder's "Available": includes purgeable space macOS frees on demand.
     public let available: UInt64
+    /// Subset of `available` that macOS can reclaim on demand (purgeable caches/snapshots).
+    public let purgeable: UInt64
     public let format: String?
     /// Device interface, e.g. "USB", "Thunderbolt", "Apple Fabric".
     public let connection: String?
@@ -22,12 +24,15 @@ public struct DiskVolume: Identifiable, Hashable, Sendable {
     public let isEjectable: Bool
 
     public init(path: String, name: String, kind: Kind, total: UInt64, available: UInt64,
-                format: String? = nil, connection: String? = nil, isReadOnly: Bool = false, isEjectable: Bool = false) {
+                purgeable: UInt64 = 0, format: String? = nil, connection: String? = nil,
+                isReadOnly: Bool = false, isEjectable: Bool = false) {
         self.path = path
         self.name = name
         self.kind = kind
         self.total = total
-        self.available = min(available, total)
+        let clampedAvailable = min(available, total)
+        self.available = clampedAvailable
+        self.purgeable = min(purgeable, clampedAvailable)
         self.format = format
         self.connection = connection
         self.isReadOnly = isReadOnly
@@ -36,7 +41,9 @@ public struct DiskVolume: Identifiable, Hashable, Sendable {
 
     public var id: String { path }
     public var used: UInt64 { total - available }
+    public var immediatelyFree: UInt64 { available - purgeable }
     public var usedFraction: Double { total > 0 ? Double(used) / Double(total) : 0 }
+    public var purgeableFraction: Double { total > 0 ? Double(purgeable) / Double(total) : 0 }
 }
 
 public enum DiskVolumes {
@@ -89,8 +96,11 @@ public enum DiskVolumes {
             else if p.isInternal == true { kind = .internalDisk }
             else { kind = .external }
             let available = kind == .startup ? max(p.available, p.availableForImportantUsage ?? 0) : p.available
-            return DiskVolume(path: p.path, name: p.name, kind: kind, total: p.total, available: available,
-                              format: p.format, connection: kind == .network ? nil : p.deviceProtocol,
+            let clampedAvailable = min(available, p.total)
+            let clampedImmediate = min(p.available, clampedAvailable)
+            let purgeable = kind == .startup ? (clampedAvailable - clampedImmediate) : 0
+            return DiskVolume(path: p.path, name: p.name, kind: kind, total: p.total, available: clampedAvailable,
+                              purgeable: purgeable, format: p.format, connection: kind == .network ? nil : p.deviceProtocol,
                               // The startup disk is a sealed read-only snapshot; that isn't a property users care about.
                               isReadOnly: kind != .startup && p.isReadOnly,
                               isEjectable: kind != .startup && (p.isEjectable || kind == .network || kind == .external))

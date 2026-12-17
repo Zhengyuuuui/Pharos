@@ -1408,6 +1408,19 @@ final class L10n: ObservableObject {
     }
     var diskLow: String { en ? "Low space" : "空间不足" }
     var diskFreeUpSpace: String { en ? "Free Up Space…" : "释放空间…" }
+    var diskPurgeable: String { en ? "Purgeable" : "可清除" }
+    var diskPurgeableHelp: String {
+        en ? "Reclaimable space macOS frees automatically on demand (included in Finder's Available)."
+           : "macOS 可按需自动回收的缓存与快照空间（Finder 已将其计入「可用」）。"
+    }
+    var diskImmediateFree: String { en ? "Free" : "立即可用" }
+    var diskMountedBay: String { en ? "Mounted Bays" : "外接与挂载盘位" }
+    var diskBayIdle: String { en ? "Expansion bay idle" : "外接盘位空闲" }
+    var diskBayIdleHint: String {
+        en ? "External drives, disk images and network shares mount here automatically."
+           : "接入外接硬盘、磁盘映像或网络共享后将自动挂载显示。"
+    }
+    var diskFinderShort: String { "Finder" }
     var diskNotice: String {
         en ? "Same numbers as Finder: “Available” includes purgeable space macOS frees on demand. Hidden system volumes (VM, Preboot, simulator runtimes) aren't listed. Read only — Pharos never writes to or ejects drives."
            : "口径与 Finder 一致：「可用」包含 macOS 可按需释放的可清除空间。隐藏的系统卷（VM、Preboot、模拟器运行时）不列出。只读——Pharos 不会写入或推出任何磁盘。"
