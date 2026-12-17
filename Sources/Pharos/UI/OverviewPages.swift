@@ -67,6 +67,8 @@ struct SystemMemoryView: View {
                 TopAppsChart(apps: Array(store.apps.prefix(12)))
             }
 
+            RunawayProcessDiagnosticsSection()
+
             MemoryBloatSectionView()
         }
     }

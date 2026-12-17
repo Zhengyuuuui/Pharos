@@ -8,6 +8,7 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 ---
 
 ## 目录 / Quick Links
+- [v3.4.0 (2026-12-04)](#v340--2026-12-04) — Dashboard Lighthouse Stamps & Memory Mosaic, Unified CPU/Memory `ProcessWatchdog` & Auto-Kill, `pharos --mac status` Geek Audit CLI, Non-Blocking Fan Protocol v7 & Apple Silicon CPU Telemetry / Dashboard 灯塔邮票与内存拼图、统一 CPU/内存失控诊断与自动熔断、`pharos --mac status` 终端验机命令行、风扇无感接管 v7 与 M 系列真实 CPU 采样
 - [v3.3.0 (2026-11-29)](#v330--2026-11-29) — Decoupled Sidebar, Live System Power & Single-Fan Adaptation, Vertical Clock-Drum Wheels, Configurable Alert Thresholds & 48% Memory Footprint Reduction / 主侧边栏解耦、整机实时功耗与单风扇适配、垂直时钟滚轮、全指标可调阈值与 48% 内存压降
 - [v3.2.0 (2026-11-07)](#v320--2026-11-07) — Spotlight Node Popover, Active Concurrency Ping, In-App Edge Self-Update & Slim Scroller / Spotlight 风格出口节点选择浮窗、并发主动测速刷新、边缘自更新与极窄滚动条降噪
 - [v3.1.0 (2026-11-05)](#v310--2026-11-05-official-release--官方正式版) — Official Release: Memory Bloat Doctor & Daemon Governance (`Not Launch`), Fan Cockpit GPU Optimization & Adaptive Light/Dark App Icon / 官方正式版发布：内存膨胀体检与系统守护进程永久禁用治理、风扇座舱 GPU 降载优化与深浅色图标自动切换
@@ -23,6 +24,32 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 - [v2.1 (2026-10-13)](#v21--2026-10-13-1327) — SMC Fans & Temperature / SMC 风扇与温度监控
 - [v2.0 (2026-10-13)](#v20--2026-10-13-1233) — Multi-Chromium Browser Instances / 多 Chromium 浏览器实例管理
 - [Earlier Versions (2026-10-10 ~ 2026-10-13)](#2026-10-13--disk-usage--browser-favorites--磁盘用量与浏览器收藏)
+
+---
+
+### v3.4.0 — 2026-12-04
+
+> Author / 作者：zys
+
+**English**
+- **Dashboard Visual Redesign (Lighthouse Stamps, Project Memory Mosaic & Port Ridge Map)**:
+  - Added the **Favorites Launcher** with illustrated lighthouse stamps for one-click workspace status, port inspection, and terminal launch; **Project Memory Mosaic** proportional sRGB stone tiles; **Port Distribution** full `0–65535` ridge map with grouped click-to-inspect popovers; and **Stacked Glass Running Folders** with global top-edge scroll fade and start-command precomputation.
+- **Unified CPU & Memory Anomaly Diagnostics + Opt-In Auto-Kill Guard (`ProcessWatchdog`)**:
+  - Merged runaway CPU and memory diagnostics under **System Memory** (`RunawayProcessDiagnosticsSection`), added `≥ 92%` critical re-alerts, split Memory/CPU per-process switches, added 5-gate CPU noise filtering (2-min uptime, 60s sustained confirmation, 200%/95% thresholds, compiler/grep quiet list, 600s cooldown), actionable `"Terminate Now"` notifications, and opt-in **Auto-Kill Guard** with `PID + startTime` validation and protected-target safeguards.
+- **Geek Hardware & Security Audit CLI (`pharos --mac status`)**:
+  - Pure zero-GUI CLI entrypoint inspecting chip/CPU/GPU/Metal, unified memory, Finder-aligned storage + rootless **IOKit NVMe SMART** lifetime telemetry (`Read/Write TB`, `Power-On Hours`, `Health %`, `Spare %`, `Temp`), full **battery cell & adapter** metrics, displays, network, **MDM/DEP**, **Activation Lock / Find My**, masked **Apple ID**, **SIP**, and **FileVault**, with responsive terminal column wrapping (`TIOCGWINSZ`, `--width`, `--json`, `--zh`/`--en`, `--no-color`).
+- **Non-Blocking Fan Takeover (`FanProtocol v7`) & Accurate Apple Silicon CPU Telemetry**:
+  - Decoupled `pharos-fand` `stateLock` from `hwQueue` (`0.25s` retries, 15s window, `requestGeneration` cancellation, hardware readback confirmation), fixed `mach_timebase_info` CPU tick conversion on Apple Silicon, added detached shell orphan chain detection, ignored Chrome transient `--restart` / `-psn_*` flags, and added bilingual Gatekeeper launch instructions.
+
+**简体中文**
+- **Dashboard 全新视觉重塑（灯塔邮票启动台 · 各项目内存拼图 · 远山端口分布）**：
+  - 新增**常用项目灯塔邮票启动台**（实时状态/端口/一键终端启动）、**各项目内存拼图**（按内存比例独立分配 sRGB 色值石板与项目快选菜单）、**全量程 `0–65535` 远山端口分布图**（近邻端口浮层分组与右键复制）以及**运行项目层叠玻璃文件夹**、全局顶部滚动渐隐与堆内存主动释放。
+- **CPU 与内存异常统一排查及受控自动熔断 (`ProcessWatchdog`)**：
+  - 将 CPU 异常与高内存失控诊断合并收拢至**「本机内存」**页，新增 `≥ 92%` 高危升级再提醒、独立内存/CPU 进程开关、5 重 CPU 防抖降噪门禁（忽略编译器/grep、满 2 分钟且连续超标 60 秒才提示、10 分钟冷却）、通知栏「立即结束进程」交互以及默认关闭的 **Auto-Kill Guard 自动熔断**（`PID + startTime` 校验与系统/IDE/浏览器/端口硬保护）。
+- **终端极客硬件与安全验机命令行 (`pharos --mac status`)**：
+  - 零 GUI 开销直接输出芯片/大小核/Metal、内存、硬盘容量与 **原生 IOKit NVMe SMART 寿命遥测**（健康度%、通电小时/次数、累计读写 TB、温度）、**电池电芯与适配器详情**、显示器、网络、**MDM/DEP 监管锁**、**激活锁/Find My**、**Apple ID 登录状态（默认脱敏）**、**SIP** 与 **FileVault**，自动适配终端窗口列宽并在 `make install` / Homebrew Cask 自动关联全局 `pharos` 命令。
+- **风扇无感非阻塞接管 (`FanProtocol v7`) 与 Apple Silicon 真实 CPU 采样**：
+  - 解耦 `pharos-fand` 状态锁与串行硬件队列以 `0.25s` 非阻塞重试、15 秒接管窗口与代次取消彻底消除假失联，补齐 `mach_timebase_info` 修复 M 系列 CPU% 41.67 倍低估漏洞并支持脱离终端孤儿脚本链路识别，同步修复 Chrome 重启瞬态参数误报及 README 双语 Gatekeeper 指引。
 
 ---
 

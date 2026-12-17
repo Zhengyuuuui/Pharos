@@ -198,3 +198,73 @@ func testChromeProxyStrategiesAndNodeSwitching() {
     expectEq(config.proxyStrategy, .custom("socks5://127.0.0.1:1080"), "custom proxy")
     expectEq(config.proxyServer, "socks5://127.0.0.1:1080", "custom proxy server")
 }
+
+func testChromeProfileDiscoveryAndDeletePolicy() {
+    expectEq(ChromeInstances.inferDebugPort(from: "chrome7300-clean"), 7300, "infer 7300 from chrome7300-clean")
+    expectEq(ChromeInstances.inferDebugPort(from: "chrome9223"), 9223, "infer 9223 from chrome9223")
+    expectEq(ChromeInstances.inferDebugPort(from: "chrome-dig"), nil, "no port when only letters")
+    expectEq(ChromeInstances.inferDebugPort(from: "chrome80"), nil, "ignore tiny numbers < 1024")
+    expectEq(ChromeInstances.inferBrowser(from: "edge-9500"), .edge, "infer edge")
+    expectEq(ChromeInstances.inferBrowser(from: "brave-work"), .brave, "infer brave")
+    expectEq(ChromeInstances.inferBrowser(from: "chrome7300-clean"), .chrome, "infer chrome")
+
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent("pharos-chrome-test-\(UUID().uuidString)").path
+    let fakeHome = root + "/home"
+    let pharosProfiles = fakeHome + "/Library/Application Support/Pharos/Profiles"
+    let chrome7300 = fakeHome + "/chrome7300-clean"
+    let managedProxy = pharosProfiles + "/chrome-proxyA"
+    let unrelatedDir = fakeHome + "/my-notes"
+    let documentsDir = fakeHome + "/Documents"
+    defer { try? fm.removeItem(atPath: root) }
+
+    try? fm.createDirectory(atPath: chrome7300 + "/Default", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: managedProxy, withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: unrelatedDir, withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: documentsDir, withIntermediateDirectories: true)
+    fm.createFile(atPath: chrome7300 + "/Local State", contents: Data(#"{"profile":{"info_cache":{"Default":{"name":"Test"}}}}"#.utf8))
+
+    let discovered = ChromeInstances.discoverProfileFolders(
+        in: ChromeInstances.defaultProfileSearchRoots(homeDirectory: fakeHome),
+        excluding: [managedProxy]
+    )
+    expectEq(discovered.map(\.folderName), ["chrome7300-clean"], "only un-tracked profile folders discovered")
+    expectEq(discovered.first?.inferredPort, 7300, "discovered profile infers port 7300")
+    expectEq(discovered.first?.profileAccountNames, ["Test"], "discovered profile reads Local State name")
+
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: chrome7300, isDefaultProfile: false, isRunning: true, homeDirectory: fakeHome),
+        .rejected(.running),
+        "reject deleting running browser profile"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: chrome7300, isDefaultProfile: true, isRunning: false, homeDirectory: fakeHome),
+        .rejected(.defaultProfile),
+        "reject deleting default browser profile"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: documentsDir, isDefaultProfile: false, isRunning: false, homeDirectory: fakeHome),
+        .rejected(.protectedDirectory),
+        "reject deleting Documents"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: fakeHome, isDefaultProfile: false, isRunning: false, homeDirectory: fakeHome),
+        .rejected(.protectedDirectory),
+        "reject deleting home folder"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: unrelatedDir, isDefaultProfile: false, isRunning: false, homeDirectory: fakeHome),
+        .rejected(.notAProfileDirectory),
+        "reject unrelated directory without profile markers"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: chrome7300, isDefaultProfile: false, isRunning: false, homeDirectory: fakeHome),
+        .allowed,
+        "allow deleting stopped standalone profile folder with markers"
+    )
+    expectEq(
+        ChromeProfileDeletePolicy.evaluate(path: managedProxy, isDefaultProfile: false, isRunning: false, homeDirectory: fakeHome),
+        .allowed,
+        "allow deleting managed Pharos/Profiles folder"
+    )
+}

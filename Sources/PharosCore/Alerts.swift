@@ -40,6 +40,7 @@ public struct AlertState: Sendable {
     }
 
     private var memoryHigh = false
+    private var memoryCriticalEscalated = false
     private var fullDisks: Set<String> = []
     private var runningFavorites: Set<String>?
     private var thermalHigh = false
@@ -79,7 +80,17 @@ public struct AlertState: Sendable {
             } else {
                 high = m.pressure != .normal
             }
-            if high && !memoryHigh { out.append(.memoryPressure(used: m.used, total: m.total)) }
+            let criticalNow = m.pressure == .critical || m.usedFraction >= 0.92
+            if high && !memoryHigh {
+                out.append(.memoryPressure(used: m.used, total: m.total))
+                memoryCriticalEscalated = criticalNow
+            } else if criticalNow && !memoryCriticalEscalated {
+                out.append(.memoryPressure(used: m.used, total: m.total))
+                memoryCriticalEscalated = true
+            }
+            if !high {
+                memoryCriticalEscalated = false
+            }
             memoryHigh = high
         }
 

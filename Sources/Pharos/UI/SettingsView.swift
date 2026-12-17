@@ -325,6 +325,11 @@ struct MainSettingsView: View {
     @State private var scrubbingBloatThreshold: Int? = nil
     @State private var scrubbingThermalThreshold: Int? = nil
     @State private var scrubbingDiskThreshold: Int? = nil
+    @State private var scrubbingWatchdogAlertMem: Int? = nil
+    @State private var scrubbingWatchdogAlertCPU: Int? = nil
+    @State private var scrubbingWatchdogKillMem: Int? = nil
+    @State private var scrubbingWatchdogKillCPU: Int? = nil
+    @State private var scrubbingWatchdogTicks: Int? = nil
 
     var body: some View {
         PharosPage {
@@ -728,6 +733,196 @@ struct MainSettingsView: View {
                         }
                     }
                     .onAppear { notifier.refreshAuthorization() }
+                }
+            }
+
+            // 6.2 Runaway Process Guard & Auto-Kill (CPU / Memory Watchdog)
+            VStack(alignment: .leading, spacing: PharosSpacing.s) {
+                HStack(spacing: PharosSpacing.s) {
+                    SettingsSectionHeader(title: l10n.watchdogSettingsTitle, systemImage: "shield.lefthalf.filled")
+                    Spacer()
+                    if notifier.watchdog != WatchdogRuleConfig() {
+                        Button {
+                            notifier.watchdog = WatchdogRuleConfig()
+                            store.refreshWatchdogSchedule()
+                        } label: {
+                            Text(l10n.watchdogResetDefaults)
+                                .font(PharosFont.caption)
+                                .foregroundStyle(PharosColor.accent)
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+
+                PharosCard(padding: 14) {
+                    VStack(spacing: 10) {
+                        PharosSettingRow(
+                            title: l10n.watchdogProcessMemAlertTitle,
+                            systemImage: "bell.badge",
+                            caption: l10n.watchdogProcessMemAlertCaption(scrubbingWatchdogAlertMem ?? notifier.watchdog.alertMemoryGB)
+                        ) {
+                            HStack(spacing: 10) {
+                                VerticalMechanicalWheel(
+                                    value: Binding(
+                                        get: { notifier.watchdog.alertMemoryGB },
+                                        set: { notifier.watchdog.alertMemoryGB = $0 }
+                                    ),
+                                    range: 4...96,
+                                    step: 4,
+                                    majorStep: 16,
+                                    unit: " GB",
+                                    accentColor: PharosColor.warning,
+                                    isDisabled: !notifier.watchdog.alertOnMemory,
+                                    wheelWidth: 80,
+                                    wheelHeight: 38,
+                                    onScrubChange: { scrubbingWatchdogAlertMem = $0 }
+                                )
+                                Toggle("", isOn: Binding(
+                                    get: { notifier.watchdog.alertOnMemory },
+                                    set: { notifier.watchdog.alertOnMemory = $0 }
+                                )).labelsHidden()
+                            }
+                        }
+                        PharosListDivider()
+                        PharosSettingRow(
+                            title: l10n.watchdogProcessCPUAlertTitle,
+                            systemImage: "cpu",
+                            caption: l10n.watchdogProcessCPUAlertCaption(scrubbingWatchdogAlertCPU ?? notifier.watchdog.alertCPUPercent)
+                        ) {
+                            HStack(spacing: 10) {
+                                VerticalMechanicalWheel(
+                                    value: Binding(
+                                        get: { notifier.watchdog.alertCPUPercent },
+                                        set: { notifier.watchdog.alertCPUPercent = $0 }
+                                    ),
+                                    range: 100...400,
+                                    step: 10,
+                                    majorStep: 50,
+                                    unit: "%",
+                                    accentColor: PharosColor.warning,
+                                    isDisabled: !notifier.watchdog.alertOnCPU,
+                                    wheelWidth: 78,
+                                    wheelHeight: 38,
+                                    onScrubChange: { scrubbingWatchdogAlertCPU = $0 }
+                                )
+                                Toggle("", isOn: Binding(
+                                    get: { notifier.watchdog.alertOnCPU },
+                                    set: { notifier.watchdog.alertOnCPU = $0 }
+                                )).labelsHidden()
+                            }
+                        }
+                        PharosListDivider()
+                        PharosSettingRow(
+                            title: l10n.watchdogMasterToggle,
+                            systemImage: "bolt.shield.fill",
+                            caption: l10n.watchdogMasterCaption
+                        ) {
+                            Toggle("", isOn: Binding(
+                                get: { notifier.watchdog.autoKillEnabled },
+                                set: {
+                                    notifier.watchdog.autoKillEnabled = $0
+                                    store.refreshWatchdogSchedule()
+                                }
+                            )).labelsHidden()
+                        }
+
+                        if notifier.watchdog.autoKillEnabled {
+                            PharosListDivider()
+                            PharosSettingRow(
+                                title: l10n.watchdogScopeTitle,
+                                systemImage: "checklist.checked",
+                                caption: l10n.watchdogScopeCaption
+                            ) {
+                                Picker("", selection: Binding(
+                                    get: { notifier.watchdog.scope },
+                                    set: { notifier.watchdog.scope = $0 }
+                                )) {
+                                    Text(l10n.watchdogScopeScriptsOnly).tag(WatchdogScope.scriptsOnly)
+                                    Text(l10n.watchdogScopeUnprotected).tag(WatchdogScope.unprotectedProcesses)
+                                }
+                                .pickerStyle(.menu)
+                                .labelsHidden()
+                                .frame(width: 190)
+                            }
+                            PharosListDivider()
+                            PharosSettingRow(
+                                title: l10n.watchdogMemoryKillTitle,
+                                systemImage: "memorychip",
+                                caption: l10n.watchdogMemoryKillCaption(scrubbingWatchdogKillMem ?? notifier.watchdog.memoryTriggerGB)
+                            ) {
+                                HStack(spacing: 10) {
+                                    VerticalMechanicalWheel(
+                                        value: Binding(
+                                            get: { notifier.watchdog.memoryTriggerGB },
+                                            set: { notifier.watchdog.memoryTriggerGB = $0 }
+                                        ),
+                                        range: 4...128,
+                                        step: 4,
+                                        majorStep: 16,
+                                        unit: " GB",
+                                        accentColor: PharosColor.error,
+                                        isDisabled: !notifier.watchdog.autoKillOnMemory,
+                                        wheelWidth: 82,
+                                        wheelHeight: 38,
+                                        onScrubChange: { scrubbingWatchdogKillMem = $0 }
+                                    )
+                                    Toggle("", isOn: Binding(
+                                        get: { notifier.watchdog.autoKillOnMemory },
+                                        set: { notifier.watchdog.autoKillOnMemory = $0 }
+                                    )).labelsHidden()
+                                }
+                            }
+                            PharosListDivider()
+                            PharosSettingRow(
+                                title: l10n.watchdogCPUKillTitle,
+                                systemImage: "cpu",
+                                caption: l10n.watchdogCPUKillCaption(scrubbingWatchdogKillCPU ?? notifier.watchdog.cpuTriggerPercent)
+                            ) {
+                                HStack(spacing: 10) {
+                                    VerticalMechanicalWheel(
+                                        value: Binding(
+                                            get: { notifier.watchdog.cpuTriggerPercent },
+                                            set: { notifier.watchdog.cpuTriggerPercent = $0 }
+                                        ),
+                                        range: 70...400,
+                                        step: 5,
+                                        majorStep: 25,
+                                        unit: "%",
+                                        accentColor: PharosColor.error,
+                                        isDisabled: !notifier.watchdog.autoKillOnCPU,
+                                        wheelWidth: 78,
+                                        wheelHeight: 38,
+                                        onScrubChange: { scrubbingWatchdogKillCPU = $0 }
+                                    )
+                                    Toggle("", isOn: Binding(
+                                        get: { notifier.watchdog.autoKillOnCPU },
+                                        set: { notifier.watchdog.autoKillOnCPU = $0 }
+                                    )).labelsHidden()
+                                }
+                            }
+                            PharosListDivider()
+                            PharosSettingRow(
+                                title: l10n.watchdogSustainedTitle,
+                                systemImage: "clock.arrow.circlepath",
+                                caption: l10n.watchdogSustainedCaption(scrubbingWatchdogTicks ?? notifier.watchdog.sustainedTicksRequired)
+                            ) {
+                                VerticalMechanicalWheel(
+                                    value: Binding(
+                                        get: { notifier.watchdog.sustainedTicksRequired },
+                                        set: { notifier.watchdog.sustainedTicksRequired = $0 }
+                                    ),
+                                    range: 1...12,
+                                    step: 1,
+                                    majorStep: 3,
+                                    unit: "",
+                                    accentColor: PharosColor.accent,
+                                    wheelWidth: 68,
+                                    wheelHeight: 38,
+                                    onScrubChange: { scrubbingWatchdogTicks = $0 }
+                                )
+                            }
+                        }
+                    }
                 }
             }
 

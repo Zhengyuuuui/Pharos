@@ -31,6 +31,17 @@ struct BrowserNetworkView: View {
                     }
                     .controlSize(.small)
                     .disabled(chrome.sizing)
+                    IconButton(systemImage: "folder", help: l10n.openProfilesDirectoryInFinder) {
+                        chrome.openProfilesDirectoryInFinder()
+                    }
+                    PharosActionButton(l10n.importProfileFolder, systemImage: "folder.badge.plus", role: .standard) {
+                        let sourcePoint = currentPharosClickPoint()
+                        if let path = chrome.pickProfileFolderInFinder() {
+                            let id = chrome.addProfileFolder(path, browser: activeFilter, running: store.chrome)
+                            router.presentBrowserTicket(.edit(presetId: id, isRunning: false), from: sourcePoint)
+                        }
+                    }
+                    .controlSize(.small)
                     newInstanceButton(activeFilter)
                 }
             }
@@ -47,9 +58,21 @@ struct BrowserNetworkView: View {
                 totalMemory: totalMemory
             )
 
+            if let status = chrome.statusMessage {
+                PharosBanner(kind: .success, text: status) {
+                    IconButton(systemImage: "xmark", help: l10n.dismiss) { chrome.statusMessage = nil }
+                }
+            }
+
             if let message = chrome.errorMessage {
                 PharosBanner(kind: .error, text: message) {
                     IconButton(systemImage: "xmark", help: l10n.dismiss) { chrome.errorMessage = nil }
+                }
+            }
+
+            if !chrome.discoveredProfiles.isEmpty {
+                DiscoveredProfilesSection(profiles: chrome.discoveredProfiles) { presetID in
+                    router.presentBrowserTicket(.edit(presetId: presetID, isRunning: false), from: currentPharosClickPoint())
                 }
             }
 
@@ -79,6 +102,7 @@ struct BrowserNetworkView: View {
         }
         .onAppear {
             chrome.loadProfileNames(entries.map(\.config.profileKey))
+            chrome.refreshDiscoveredProfiles(running: store.chrome)
             if let id = router.editingPresetId {
                 presentPreset(id: id, entries: entries)
                 router.editingPresetId = nil
@@ -90,7 +114,13 @@ struct BrowserNetworkView: View {
                 router.editingPresetId = nil
             }
         }
-        .onChange(of: store.lastScan) { _, _ in chrome.loadProfileNames(entries.map(\.config.profileKey)) }
+        .onChange(of: store.lastScan) { _, _ in
+            chrome.loadProfileNames(entries.map(\.config.profileKey))
+            chrome.refreshDiscoveredProfiles(running: store.chrome)
+        }
+        .onChange(of: chrome.presets) { _, _ in
+            chrome.refreshDiscoveredProfiles(running: store.chrome)
+        }
     }
 
     private func openConfig(for entry: ChromeStore.Entry, from sourcePoint: CGPoint?) {
@@ -734,6 +764,7 @@ private struct BrowserFerryTicketCard: View {
     let onOpenConfig: (CGPoint?) -> Void
 
     @State private var armedRemove = false
+    @State private var showDeleteProfileConfirm = false
     @State private var copiedCommand = false
     @State private var hoveringPort = false
     @State private var showCustomProxyPrompt = false
@@ -1017,8 +1048,13 @@ private struct BrowserFerryTicketCard: View {
                                     Button { onOpenConfig(currentPharosClickPoint()) } label: { Label(l10n.editCommand, systemImage: "pencil") }
                                     if entry.preset != nil {
                                         Divider()
-                                        Button(role: .destructive) { armedRemove = true } label: {
-                                            Label(entry.isRunning ? l10n.unsaveChromePreset : l10n.removeFavorite, systemImage: "trash")
+                                        Button { armedRemove = true } label: {
+                                            Label(l10n.removeFromListKeepData, systemImage: "minus.circle")
+                                        }
+                                        if !c.isDefaultProfile && !entry.isRunning {
+                                            Button(role: .destructive) { showDeleteProfileConfirm = true } label: {
+                                                Label(l10n.deleteProfileFolder, systemImage: "trash")
+                                            }
                                         }
                                     }
                                 } label: {
@@ -1104,13 +1140,16 @@ private struct BrowserFerryTicketCard: View {
             }
         }
         .onChange(of: showNodePopover) { _, open in
-            onInteractionLockChanged(open || showCustomProxyPrompt || armedRemove)
+            onInteractionLockChanged(open || showCustomProxyPrompt || armedRemove || showDeleteProfileConfirm)
         }
         .onChange(of: showCustomProxyPrompt) { _, open in
-            onInteractionLockChanged(open || showNodePopover || armedRemove)
+            onInteractionLockChanged(open || showNodePopover || armedRemove || showDeleteProfileConfirm)
         }
         .onChange(of: armedRemove) { _, armed in
-            onInteractionLockChanged(armed || showNodePopover || showCustomProxyPrompt)
+            onInteractionLockChanged(armed || showNodePopover || showCustomProxyPrompt || showDeleteProfileConfirm)
+        }
+        .onChange(of: showDeleteProfileConfirm) { _, open in
+            onInteractionLockChanged(open || showNodePopover || showCustomProxyPrompt || armedRemove)
         }
         .help(detailedTooltip(c))
         .alert(l10n.customProxyPrompt, isPresented: $showCustomProxyPrompt) {
@@ -1136,6 +1175,28 @@ private struct BrowserFerryTicketCard: View {
         } message: {
             Text(l10n.relaunchBrowserMessage(pendingRelaunchModeName))
         }
+        .confirmationDialog(
+            l10n.deleteProfileConfirmTitle(entry.preset?.name ?? displayName(c)),
+            isPresented: $showDeleteProfileConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(l10n.deleteProfileConfirmButton, role: .destructive) {
+                chrome.deleteProfileFolder(
+                    path: c.profileKey,
+                    displayName: entry.preset?.name ?? displayName(c),
+                    presetID: entry.preset?.id,
+                    isDefaultProfile: c.isDefaultProfile,
+                    isRunning: entry.isRunning,
+                    running: store.chrome
+                )
+            }
+            Button(l10n.cancel, role: .cancel) {}
+        } message: {
+            Text(l10n.deleteProfileConfirmMessage(
+                c.profileKey,
+                size: chrome.folderSizes[c.profileKey].map { ByteFormat.short($0) }
+            ))
+        }
     }
 
     // MARK: - Ticket Subviews
@@ -1158,8 +1219,8 @@ private struct BrowserFerryTicketCard: View {
     private func primaryStubAction(_ c: ChromeConfig, tone: FerryTicketTone) -> some View {
         if armedRemove, let preset = entry.preset {
             PharosConfirmButton(
-                title: entry.isRunning ? l10n.unsaveChromePreset : l10n.removeFavorite,
-                systemImage: "trash",
+                title: l10n.removeFromListKeepData,
+                systemImage: "minus.circle",
                 confirmTitle: l10n.removeConfirm
             ) {
                 chrome.remove(id: preset.id)
@@ -1906,17 +1967,40 @@ struct BrowserTicketModalOverlay: View {
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 12, design: .monospaced))
                                     .foregroundStyle(headerTone.primaryText)
-                                if !dir.trimmingCharacters(in: .whitespaces).isEmpty {
-                                    Button {
-                                        chrome.reveal(draftConfig)
-                                    } label: {
-                                        Image(systemName: "folder")
-                                            .font(.system(size: 11))
-                                            .foregroundStyle(headerTone.secondaryText)
+                                Button {
+                                    if let picked = chrome.pickProfileFolderInFinder(initialPath: dir.isEmpty ? nil : dir) {
+                                        dir = picked
+                                        let folderName = (picked as NSString).lastPathComponent
+                                        if name.trimmingCharacters(in: .whitespaces).isEmpty || name.hasPrefix(browser.appName) {
+                                            name = folderName
+                                        }
+                                        if let inferredPort = ChromeInstances.inferDebugPort(from: folderName) {
+                                            port = String(inferredPort)
+                                        }
                                     }
-                                    .buttonStyle(.plain)
-                                    .help(l10n.revealInFinder)
+                                } label: {
+                                    Text(l10n.browseFolder)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(headerTone.secondaryText)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 2.5)
+                                        .background(Capsule(style: .continuous).fill(headerTone.controlFill))
                                 }
+                                .buttonStyle(.plain)
+                                Button {
+                                    let trimmed = dir.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !trimmed.isEmpty, FileManager.default.fileExists(atPath: trimmed) {
+                                        NSWorkspace.shared.selectFile(trimmed, inFileViewerRootedAtPath: (trimmed as NSString).deletingLastPathComponent)
+                                    } else {
+                                        chrome.openProfilesDirectoryInFinder()
+                                    }
+                                } label: {
+                                    Image(systemName: "folder")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(headerTone.secondaryText)
+                                }
+                                .buttonStyle(.plain)
+                                .help(l10n.openProfilesDirectoryInFinder)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
@@ -2011,8 +2095,8 @@ struct BrowserTicketModalOverlay: View {
 
                     if !isNewRecord {
                         PharosConfirmButton(
-                            title: isLiveInstance ? l10n.unsaveChromePreset : l10n.removeFavorite,
-                            systemImage: "trash",
+                            title: l10n.removeFromListKeepData,
+                            systemImage: "minus.circle",
                             confirmTitle: l10n.removeConfirm,
                             iconOnly: true
                         ) {
@@ -2520,5 +2604,119 @@ private struct PopoverChromeRow: View {
         if let preset = entry.preset { return preset.name }
         if c.isDefaultProfile { return l10n.browserMain(c.browser.appName) }
         return (c.profileKey as NSString).lastPathComponent
+    }
+}
+
+private struct DiscoveredProfilesSection: View {
+    @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var chrome = ChromeStore.shared
+    @ObservedObject private var l10n = L10n.shared
+    let profiles: [DiscoveredChromeProfile]
+    let onAdded: (String) -> Void
+
+    @State private var pendingDelete: DiscoveredChromeProfile?
+
+    var body: some View {
+        PharosSection(
+            title: l10n.discoveredProfilesTitle,
+            systemImage: "folder.badge.plus",
+            trailing: {
+                PharosActionButton(l10n.openProfilesDirectoryInFinder, systemImage: "folder", role: .standard) {
+                    chrome.openProfilesDirectoryInFinder()
+                }
+                .controlSize(.mini)
+            }
+        ) {
+            VStack(alignment: .leading, spacing: PharosSpacing.xs) {
+                Text(l10n.discoveredProfilesSubtitle(profiles.count))
+                    .font(PharosFont.caption)
+                    .foregroundStyle(PharosColor.textSecondary)
+                    .padding(.bottom, 2)
+
+                ForEach(profiles) { profile in
+                    HStack(spacing: PharosSpacing.s) {
+                        Image(systemName: "globe")
+                            .font(.system(size: 12))
+                            .foregroundStyle(PharosColor.textSecondary)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(profile.folderName)
+                                    .font(PharosFont.rowLabel)
+                                    .lineLimit(1)
+                                if let port = profile.inferredPort {
+                                    PharosTag(":\(String(port))", tint: PharosColor.accent, monospaced: true)
+                                }
+                                if profile.inferredBrowser != .chrome {
+                                    PharosTag(profile.inferredBrowser.appName, tint: PharosColor.textSecondary, monospaced: false)
+                                }
+                            }
+                            let meta = ([profile.path] + (profile.profileAccountNames.isEmpty ? [] : [profile.profileAccountNames.joined(separator: ", ")]))
+                                .joined(separator: " · ")
+                            Text(meta)
+                                .font(PharosFont.captionDigits)
+                                .foregroundStyle(PharosColor.textSecondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        Spacer(minLength: PharosSpacing.s)
+
+                        IconButton(systemImage: "folder", help: l10n.revealInFinder) {
+                            let parent = (profile.path as NSString).deletingLastPathComponent
+                            NSWorkspace.shared.selectFile(profile.path, inFileViewerRootedAtPath: parent)
+                        }
+
+                        IconButton(systemImage: "trash", help: l10n.deleteProfileFolder) {
+                            pendingDelete = profile
+                        }
+
+                        Button {
+                            let id = chrome.addProfileFolder(profile.path, running: store.chrome)
+                            onAdded(id)
+                        } label: {
+                            Label(l10n.addProfileToList, systemImage: "plus")
+                        }
+                        .buttonStyle(.pharosPrimary)
+                        .controlSize(.small)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: PharosRadius.control, style: .continuous)
+                            .fill(PharosColor.surfaceSecondary)
+                    )
+                }
+            }
+        }
+        .confirmationDialog(
+            pendingDelete.map { l10n.deleteProfileConfirmTitle($0.folderName) } ?? "",
+            isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let target = pendingDelete {
+                Button(l10n.deleteProfileConfirmButton, role: .destructive) {
+                    chrome.deleteProfileFolder(
+                        path: target.path,
+                        displayName: target.folderName,
+                        presetID: nil,
+                        isDefaultProfile: false,
+                        isRunning: false,
+                        running: store.chrome
+                    )
+                    pendingDelete = nil
+                }
+            }
+            Button(l10n.cancel, role: .cancel) {
+                pendingDelete = nil
+            }
+        } message: {
+            if let target = pendingDelete {
+                Text(l10n.deleteProfileConfirmMessage(target.path, size: nil))
+            }
+        }
     }
 }

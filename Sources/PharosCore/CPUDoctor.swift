@@ -7,6 +7,8 @@ public enum CPUCulpritCategory: String, Codable, Sendable {
     case highWorkload         // Sustained high load (>= 70%) on an active task or server
     case compiler             // Parallel compiler / build tools
     case thermalInducement    // Non-trivial load maintaining high thermal state when machine is hot
+    case memoryHog            // Single process physical memory footprint exploded beyond safe limit
+    case combinedOverload     // Simultaneously saturating both CPU and physical memory
 }
 
 /// A process diagnosed as causing notable CPU load or thermal rise, or running as an orphaned background task.
@@ -61,16 +63,18 @@ public struct CPURunawayProcess: Identifiable, Hashable, Sendable, Codable {
     }
 }
 
-/// Diagnostic report containing identified runaway, high-load, or orphaned tasks.
+/// Diagnostic report containing identified runaway, high-load, memory-bloated, or orphaned tasks.
 public struct CPUDiagnosisReport: Sendable, Codable, Equatable {
     public let processes: [CPURunawayProcess]
     public let isNominal: Bool
     public let peakCpuPercent: Double
+    public let peakMemoryBytes: UInt64
 
     public init(processes: [CPURunawayProcess]) {
         self.processes = processes
         self.isNominal = processes.isEmpty
         self.peakCpuPercent = processes.map(\.cpuPercent).max() ?? 0.0
+        self.peakMemoryBytes = processes.map(\.memoryBytes).max() ?? 0
     }
 
     public static let nominal = CPUDiagnosisReport(processes: [])
@@ -154,6 +158,13 @@ public final class CPURateTracker: @unchecked Sendable {
         return 0.0
     }
 
+    /// Returns the most recently sampled smoothed CPU% for `pid` without advancing sample timestamps.
+    public func cachedCpuPercent(for pid: Int32) -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return previousSamples[pid]?.smoothedCpuPercent
+    }
+
     /// Prunes stale entries for dead PIDs
     public func prune(activePIDs: Set<Int32>) {
         lock.lock()
@@ -213,9 +224,13 @@ public enum CPUDoctor {
         return "\(h)h \(remM)m"
     }
 
+    /// Default per-process physical footprint threshold (8 GB) above which a process is flagged in unified diagnostics.
+    public static let defaultMemoryThresholdBytes: UInt64 = 8 * 1024 * 1024 * 1024
+
     public static func diagnose(
         processes: [ProcessSnapshot],
         chipTemperature: Double? = nil,
+        memoryThresholdBytes: UInt64 = CPUDoctor.defaultMemoryThresholdBytes,
         now: Date = Date(),
         rateTracker: CPURateTracker = CPURateTracker.shared
     ) -> CPUDiagnosisReport {
@@ -256,6 +271,8 @@ public enum CPUDoctor {
             return 55.0
         }()
 
+        let safeMemThreshold = max(UInt64(512 * 1024 * 1024), memoryThresholdBytes)
+
         for p in processes {
             guard p.pid > 1 && p.pid != me else { continue }
             let lowerName = p.name.lowercased()
@@ -270,10 +287,11 @@ public enum CPUDoctor {
 
             let elapsed = p.elapsedTime ?? (p.startTime.map { max(0, now.timeIntervalSince($0)) } ?? 0)
             let hasPorts = !p.ports.isEmpty
+            let isHeavyMemory = p.memoryBytes >= safeMemThreshold
 
             // 1. Port Immunity: Listening servers (APIs, databases, web servers) are intentional services.
-            // Unless they breach true runaway high-load redline, they are 100% exempt from the heat culprit list!
-            if hasPorts && cpuPct < highCpuThreshold {
+            // Exempt unless they breach high CPU load OR extreme memory footprint (>= 2x diagnostic threshold).
+            if hasPorts && cpuPct < highCpuThreshold && p.memoryBytes < safeMemThreshold * 2 {
                 continue
             }
 
@@ -289,32 +307,44 @@ public enum CPUDoctor {
 
             let isOrphan = hasDetachedOrphanAncestor(p, byPID: processByPID)
 
-            var isCulprit = false
-            var category: CPUCulpritCategory = .highWorkload
+            var cpuHit = false
+            var cpuCategory: CPUCulpritCategory = .highWorkload
             var reason = ""
 
-            // Rule 1: True Runaway Orphan (ppid == 1, no listening ports, dev/script with actual high CPU)
+            // Rule 1: True Runaway Orphan (detached shell/init, no listening ports, dev/script with high CPU)
             if isOrphan && !hasPorts && isDevOrScript && cpuPct >= orphanCpuThreshold {
-                isCulprit = true
-                category = .runawayOrphan
+                cpuHit = true
+                cpuCategory = .runawayOrphan
                 reason = "脱离终端且无网络监听的孤儿脚本，持续占用高额算力"
             }
             // Rule 2: Active Heavy Compiler / Build Tool
             else if isCompiler && cpuPct >= compilerCpuThreshold {
-                isCulprit = true
-                category = .compiler
+                cpuHit = true
+                cpuCategory = .compiler
                 reason = "多核并发编译构建进程，密集调用 CPU 性能核心释放峰值功耗"
             }
             // Rule 3: Heavy Ongoing Workload / Runaway Task (>= highCpuThreshold)
             else if cpuPct >= highCpuThreshold {
-                isCulprit = true
+                cpuHit = true
                 if temp >= 75.0 && cpuPct < 70.0 {
-                    category = .thermalInducement
+                    cpuCategory = .thermalInducement
                     reason = "机身处于高热状态，该进程高算力消耗加剧机身积热"
                 } else {
-                    category = .highWorkload
+                    cpuCategory = .highWorkload
                     reason = "持续高负载运行，是当前芯片升温的主要原因"
                 }
+            }
+
+            let isCulprit = cpuHit || isHeavyMemory
+            let category: CPUCulpritCategory
+            if cpuHit && isHeavyMemory {
+                category = .combinedOverload
+                reason = "同时占用高 CPU 与巨额物理内存，极易引发芯片升温与系统 Swap 卡死"
+            } else if isHeavyMemory {
+                category = .memoryHog
+                reason = "单进程物理内存占用异常暴涨，持续挤压系统内存与 Swap"
+            } else {
+                category = cpuCategory
             }
 
             if isCulprit {
@@ -345,12 +375,17 @@ public enum CPUDoctor {
             }
         }
 
-        // Sort: highest CPU% first, then memory footprint
-        culprits.sort {
-            if abs($0.cpuPercent - $1.cpuPercent) > 1.0 {
-                return $0.cpuPercent > $1.cpuPercent
+        // Sort: combined / extreme memory / high CPU severity first
+        culprits.sort { a, b in
+            let scoreA = max(a.cpuPercent / 100.0, Double(a.memoryBytes) / Double(safeMemThreshold))
+            let scoreB = max(b.cpuPercent / 100.0, Double(b.memoryBytes) / Double(safeMemThreshold))
+            if abs(scoreA - scoreB) > 0.15 {
+                return scoreA > scoreB
             }
-            return $0.memoryBytes > $1.memoryBytes
+            if a.memoryBytes != b.memoryBytes {
+                return a.memoryBytes > b.memoryBytes
+            }
+            return a.cpuPercent > b.cpuPercent
         }
 
         return CPUDiagnosisReport(processes: Array(culprits.prefix(10)))
