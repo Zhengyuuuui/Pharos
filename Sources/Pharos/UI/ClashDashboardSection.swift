@@ -19,11 +19,11 @@ struct ClashDashboardSection: View {
         let bg: Color = {
             if isOnline {
                 return scheme == .dark
-                    ? Color(red: 0.172, green: 0.236, blue: 0.300)
+                    ? Color(red: 0.145, green: 0.168, blue: 0.198)
                     : Color(red: 0.206, green: 0.284, blue: 0.362)
             }
             return scheme == .dark
-                ? Color(red: 0.155, green: 0.162, blue: 0.174)
+                ? Color(red: 0.155, green: 0.160, blue: 0.168)
                 : Color(red: 0.918, green: 0.928, blue: 0.942)
         }()
         let usesLightInk = isOnline || scheme == .dark

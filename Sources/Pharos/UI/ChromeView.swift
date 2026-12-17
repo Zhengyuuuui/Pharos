@@ -413,21 +413,21 @@ private struct FerryTicketTone {
         if isRunning {
             if scheme == .dark {
                 return FerryTicketTone(
-                    surfaceTop: alt ? Color(red: 0.215, green: 0.285, blue: 0.355) : Color(red: 0.185, green: 0.252, blue: 0.320),
-                    surfaceMid: alt ? Color(red: 0.188, green: 0.254, blue: 0.320) : Color(red: 0.160, green: 0.224, blue: 0.288),
-                    surfaceBottom: alt ? Color(red: 0.162, green: 0.224, blue: 0.286) : Color(red: 0.138, green: 0.196, blue: 0.256),
-                    headerBandFill: Color(red: 0.78, green: 0.90, blue: 1.0).opacity(0.08),
-                    headerRuleColor: Color(red: 0.78, green: 0.90, blue: 1.0).opacity(0.15),
-                    spineColor: Color(red: 0.68, green: 0.85, blue: 0.98).opacity(0.82),
-                    topEdgeSpecular: Color(red: 0.82, green: 0.92, blue: 1.0).opacity(0.28),
-                    border: Color(red: 0.72, green: 0.86, blue: 0.98).opacity(0.22),
-                    contactShadow: Color.black.opacity(0.42),
-                    ambientShadow: Color.black.opacity(0.26),
-                    grainOpacity: 0.16,
+                    surfaceTop: alt ? Color(red: 0.268, green: 0.398, blue: 0.522) : Color(red: 0.228, green: 0.356, blue: 0.482),
+                    surfaceMid: alt ? Color(red: 0.232, green: 0.356, blue: 0.478) : Color(red: 0.192, green: 0.314, blue: 0.435),
+                    surfaceBottom: alt ? Color(red: 0.198, green: 0.314, blue: 0.428) : Color(red: 0.162, green: 0.272, blue: 0.384),
+                    headerBandFill: Color(red: 0.80, green: 0.92, blue: 1.0).opacity(0.095),
+                    headerRuleColor: Color(red: 0.80, green: 0.92, blue: 1.0).opacity(0.18),
+                    spineColor: Color(red: 0.64, green: 0.86, blue: 1.0).opacity(0.95),
+                    topEdgeSpecular: Color(red: 0.82, green: 0.93, blue: 1.0).opacity(0.42),
+                    border: Color(red: 0.70, green: 0.87, blue: 1.0).opacity(0.32),
+                    contactShadow: Color.black.opacity(0.58),
+                    ambientShadow: Color.black.opacity(0.34),
+                    grainOpacity: 0.17,
                     usesLightInk: true,
-                    perforationColor: Color(red: 0.78, green: 0.90, blue: 1.0).opacity(0.24),
-                    stubAccent: Color(red: 0.76, green: 0.89, blue: 1.0),
-                    barcodeColor: Color.white.opacity(0.50)
+                    perforationColor: Color(red: 0.80, green: 0.92, blue: 1.0).opacity(0.28),
+                    stubAccent: Color(red: 0.80, green: 0.92, blue: 1.0),
+                    barcodeColor: Color.white.opacity(0.54)
                 )
             } else {
                 return FerryTicketTone(
@@ -466,21 +466,21 @@ private struct FerryTicketTone {
         if usesProxySeaLane {
             if scheme == .dark {
                 return FerryTicketTone(
-                    surfaceTop: alt ? Color(red: 0.176, green: 0.232, blue: 0.292) : Color(red: 0.155, green: 0.208, blue: 0.265),
-                    surfaceMid: alt ? Color(red: 0.152, green: 0.205, blue: 0.262) : Color(red: 0.132, green: 0.182, blue: 0.236),
-                    surfaceBottom: alt ? Color(red: 0.132, green: 0.180, blue: 0.232) : Color(red: 0.114, green: 0.160, blue: 0.210),
-                    headerBandFill: Color(red: 0.72, green: 0.87, blue: 1.0).opacity(0.07),
-                    headerRuleColor: Color(red: 0.72, green: 0.87, blue: 1.0).opacity(0.15),
-                    spineColor: Color(red: 0.56, green: 0.78, blue: 0.96).opacity(0.72),
-                    topEdgeSpecular: Color(red: 0.78, green: 0.90, blue: 1.0).opacity(0.26),
-                    border: Color(red: 0.65, green: 0.82, blue: 0.98).opacity(0.20),
-                    contactShadow: Color.black.opacity(0.42),
-                    ambientShadow: Color.black.opacity(0.24),
+                    surfaceTop: alt ? Color(red: 0.145, green: 0.200, blue: 0.258) : Color(red: 0.118, green: 0.168, blue: 0.222),
+                    surfaceMid: alt ? Color(red: 0.126, green: 0.178, blue: 0.232) : Color(red: 0.102, green: 0.148, blue: 0.198),
+                    surfaceBottom: alt ? Color(red: 0.110, green: 0.156, blue: 0.206) : Color(red: 0.088, green: 0.130, blue: 0.176),
+                    headerBandFill: Color(red: 0.72, green: 0.87, blue: 1.0).opacity(0.065),
+                    headerRuleColor: Color(red: 0.72, green: 0.87, blue: 1.0).opacity(0.14),
+                    spineColor: Color(red: 0.45, green: 0.68, blue: 0.88).opacity(0.76),
+                    topEdgeSpecular: Color(red: 0.74, green: 0.88, blue: 1.0).opacity(0.28),
+                    border: Color(red: 0.60, green: 0.80, blue: 0.98).opacity(0.22),
+                    contactShadow: Color.black.opacity(0.55),
+                    ambientShadow: Color.black.opacity(0.30),
                     grainOpacity: 0.15,
                     usesLightInk: true,
                     perforationColor: Color(red: 0.72, green: 0.86, blue: 1.0).opacity(0.22),
-                    stubAccent: Color(red: 0.74, green: 0.88, blue: 0.99),
-                    barcodeColor: Color(red: 0.76, green: 0.89, blue: 1.0).opacity(0.46)
+                    stubAccent: Color(red: 0.66, green: 0.84, blue: 0.98),
+                    barcodeColor: Color(red: 0.74, green: 0.88, blue: 1.0).opacity(0.44)
                 )
             } else {
                 return FerryTicketTone(
@@ -503,24 +503,24 @@ private struct FerryTicketTone {
             }
         }
 
-        // Direct / System Standby Tickets: Calm Fog-Stone Cardstock (浅灰 / 灰)
+        // Direct / System Standby Tickets: Calm Fog-Stone Cardstock (Light) / Neutral Matte Graphite (Dark, zero blue cast)
         if scheme == .dark {
             return FerryTicketTone(
-                surfaceTop: alt ? Color(red: 0.214, green: 0.224, blue: 0.238) : Color(red: 0.188, green: 0.198, blue: 0.212),
-                surfaceMid: alt ? Color(red: 0.188, green: 0.196, blue: 0.210) : Color(red: 0.164, green: 0.172, blue: 0.184),
-                surfaceBottom: alt ? Color(red: 0.164, green: 0.172, blue: 0.186) : Color(red: 0.142, green: 0.150, blue: 0.162),
-                headerBandFill: Color.white.opacity(0.045),
-                headerRuleColor: Color.white.opacity(0.10),
-                spineColor: Color.white.opacity(0.26),
-                topEdgeSpecular: Color.white.opacity(0.20),
-                border: Color.white.opacity(0.13),
-                contactShadow: Color.black.opacity(0.38),
-                ambientShadow: Color.black.opacity(0.22),
-                grainOpacity: 0.15,
+                surfaceTop: alt ? Color(red: 0.248, green: 0.249, blue: 0.254) : Color(red: 0.215, green: 0.216, blue: 0.220),
+                surfaceMid: alt ? Color(red: 0.220, green: 0.221, blue: 0.226) : Color(red: 0.188, green: 0.189, blue: 0.193),
+                surfaceBottom: alt ? Color(red: 0.194, green: 0.195, blue: 0.200) : Color(red: 0.165, green: 0.166, blue: 0.170),
+                headerBandFill: Color.white.opacity(0.05),
+                headerRuleColor: Color.white.opacity(0.11),
+                spineColor: Color(red: 0.64, green: 0.64, blue: 0.66).opacity(0.62),
+                topEdgeSpecular: Color.white.opacity(0.26),
+                border: Color.white.opacity(0.16),
+                contactShadow: Color.black.opacity(0.52),
+                ambientShadow: Color.black.opacity(0.26),
+                grainOpacity: 0.16,
                 usesLightInk: true,
-                perforationColor: Color.white.opacity(0.18),
-                stubAccent: Color.white.opacity(0.76),
-                barcodeColor: Color.white.opacity(0.40)
+                perforationColor: Color.white.opacity(0.20),
+                stubAccent: Color.white.opacity(0.80),
+                barcodeColor: Color.white.opacity(0.42)
             )
         } else {
             return FerryTicketTone(
