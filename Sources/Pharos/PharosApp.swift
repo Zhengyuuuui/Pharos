@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         UpdateStore.shared.startBackgroundSchedule()
+        CLIInstaller.shared.performLaunchAutoInstallIfNeeded()
 
         if OnboardingCoordinator.shouldPresentOnLaunch() {
             OnboardingWindowController.shared.show(store: store, isReplay: false)

@@ -8,6 +8,7 @@ struct OnboardingCompletionStepView: View {
     let level: OnboardingMotionLevel
     @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var menuBar = MenuBarSettings.shared
+    @ObservedObject private var cliInstaller = CLIInstaller.shared
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
@@ -35,10 +36,16 @@ struct OnboardingCompletionStepView: View {
                     PharosListDivider()
                     summaryRow(l10n.onboardingDoneLaunchRow, coordinator.draft.launchAtLogin ? l10n.onboardingOn : l10n.onboardingOff)
                         .onboardingEntrance(6, level: level)
+                    if !cliInstaller.isRunningFromDMGVolume {
+                        PharosListDivider()
+                        cliSummaryRow
+                            .onboardingEntrance(7, level: level)
+                    }
                 }
             }
             .frame(maxWidth: 460)
             .onboardingEntrance(2, level: level)
+            .onAppear { cliInstaller.refresh() }
 
             Text(l10n.onboardingDoneReplayHint)
                 .font(PharosFont.caption)
@@ -53,6 +60,34 @@ struct OnboardingCompletionStepView: View {
     private var powerValue: String {
         if let limit = battery.activeLimit { return l10n.onboardingDonePowerLimit(limit) }
         return l10n.onboardingDonePowerSystem
+    }
+
+    @ViewBuilder
+    private var cliSummaryRow: some View {
+        HStack(spacing: PharosSpacing.s) {
+            Text(l10n.cliCommandTitle).foregroundStyle(PharosColor.textSecondary)
+            Spacer()
+            switch cliInstaller.status {
+            case .installed(let linkPath, _):
+                Text(l10n.cliOnboardingReady(linkPath))
+                    .foregroundStyle(PharosColor.success)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            case .notInstalled, .pointingElsewhere:
+                Button(l10n.cliInstallButton) {
+                    cliInstaller.install()
+                }
+                .buttonStyle(.pharosPrimary)
+                .controlSize(.small)
+                .disabled(cliInstaller.busy)
+            case .conflictFile:
+                Text(l10n.cliOnboardingConflict)
+                    .foregroundStyle(PharosColor.textTertiary)
+            }
+        }
+        .font(PharosFont.body)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 
     private func summaryRow(_ title: String, _ value: String) -> some View {

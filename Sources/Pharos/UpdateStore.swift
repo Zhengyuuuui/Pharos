@@ -420,17 +420,39 @@ final class UpdateStore: ObservableObject {
         let currentPid = ProcessInfo.processInfo.processIdentifier
         let parentDir = (targetAppPath as NSString).deletingLastPathComponent
         let isWritable = FileManager.default.isWritableFile(atPath: parentDir)
+        let targetExePath = targetAppPath + "/Contents/MacOS/Pharos"
+        let cliDecision = CLIInstallPolicy.autoInstallDecision(
+            bundlePath: targetAppPath,
+            executablePath: targetExePath,
+            userOptedOut: CLIInstaller.isAutoInstallOptedOut
+        )
 
         if isWritable {
-            // Launch independent handoff subshell
-            let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.15; done; rm -rf \"$3\" && mv \"$2\" \"$3\" && open \"$3\"; rm -rf \"$4\""
+            // Launch independent handoff subshell; also sync CLI symlink silently if writable.
+            let cliSnippet: String
+            if case .installSilently(let plan) = cliDecision {
+                cliSnippet = " && ((\(plan.installShellCommand)) 2>/dev/null || true)"
+            } else {
+                cliSnippet = ""
+            }
+            let script = "while kill -0 \"$1\" 2>/dev/null; do sleep 0.15; done; rm -rf \"$3\" && mv \"$2\" \"$3\"\(cliSnippet) && open \"$3\"; rm -rf \"$4\""
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/bin/sh")
             process.arguments = ["-c", script, "sh", "\(currentPid)", stagedApp.path, targetAppPath, workDir.path]
             try process.run()
         } else {
-            // Admin authorization prompt if /Applications is not writable
-            let adminScript = "while kill -0 \(currentPid) 2>/dev/null; do sleep 0.15; done; rm -rf \\\"\(targetAppPath)\\\" && mv \\\"\(stagedApp.path)\\\" \\\"\(targetAppPath)\\\" && open \\\"\(targetAppPath)\\\"; rm -rf \\\"\(workDir.path)\\\""
+            // Admin authorization prompt if /Applications is not writable; piggyback CLI symlink in the same grant.
+            let cliAdminSnippet: String
+            switch cliDecision {
+            case .installSilently(let plan), .needsAdminOffer(let plan):
+                let escapedCLI = plan.installShellCommand
+                    .replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "\"", with: "\\\"")
+                cliAdminSnippet = " && ((\(escapedCLI)) 2>/dev/null || true)"
+            case .alreadyInstalled, .skip:
+                cliAdminSnippet = ""
+            }
+            let adminScript = "while kill -0 \(currentPid) 2>/dev/null; do sleep 0.15; done; rm -rf \\\"\(targetAppPath)\\\" && mv \\\"\(stagedApp.path)\\\" \\\"\(targetAppPath)\\\"\(cliAdminSnippet) && open \\\"\(targetAppPath)\\\"; rm -rf \\\"\(workDir.path)\\\""
             let appleScriptText = "do shell script \"\(adminScript)\" with administrator privileges"
             if let appleScript = NSAppleScript(source: appleScriptText) {
                 var err: NSDictionary?

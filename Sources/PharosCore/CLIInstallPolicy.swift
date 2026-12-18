@@ -1,6 +1,33 @@
 import Darwin
 import Foundation
 
+public enum CLIInstallArchitecture: Equatable, Sendable {
+    case appleSilicon
+    case intel
+
+    public static var current: CLIInstallArchitecture {
+        #if arch(arm64)
+        return .appleSilicon
+        #else
+        return .intel
+        #endif
+    }
+
+    /// Standard PATH directories for this CPU architecture.
+    /// - Apple Silicon: Homebrew lives at `/opt/homebrew/bin` (usually user-writable),
+    ///   with `/usr/local/bin` (present in macOS `/etc/paths`) as system-wide fallback.
+    /// - Intel: `/usr/local/bin` is both macOS `/etc/paths` and Intel Homebrew's prefix;
+    ///   `/opt/homebrew/bin` is not in Intel macOS default PATH.
+    public var defaultCandidateDirectories: [String] {
+        switch self {
+        case .appleSilicon:
+            return ["/opt/homebrew/bin", "/usr/local/bin"]
+        case .intel:
+            return ["/usr/local/bin"]
+        }
+    }
+}
+
 public enum CLIInstallStatus: Equatable, Sendable {
     case installed(linkPath: String, targetPath: String)
     case pointingElsewhere(linkPath: String, currentTarget: String)
@@ -53,12 +80,29 @@ public struct CLIUninstallPlan: Equatable, Sendable {
     }
 }
 
+public enum CLIAutoInstallDecision: Equatable, Sendable {
+    public enum SkipReason: Equatable, Sendable {
+        case userOptedOut
+        case notPermanentAppBundle
+        case conflictFile(path: String)
+        case foreignSymlink(linkPath: String, currentTarget: String)
+    }
+
+    case alreadyInstalled(linkPath: String)
+    case installSilently(CLIInstallPlan)
+    case needsAdminOffer(CLIInstallPlan)
+    case skip(SkipReason)
+}
+
 /// Pure, testable inspection and planning for exposing the bundled `pharos` CLI into PATH.
 public enum CLIInstallPolicy {
-    public static let defaultCandidateDirectories = [
-        "/opt/homebrew/bin",
-        "/usr/local/bin",
-    ]
+    public static var defaultCandidateDirectories: [String] {
+        CLIInstallArchitecture.current.defaultCandidateDirectories
+    }
+
+    public static func defaultCandidateDirectories(for architecture: CLIInstallArchitecture) -> [String] {
+        architecture.defaultCandidateDirectories
+    }
 
     public static func candidateLinkPaths(
         candidateDirectories: [String] = defaultCandidateDirectories,
@@ -72,6 +116,49 @@ public enum CLIInstallPolicy {
         return WorkspaceMatcher.normalize(resolved)
     }
 
+    /// Returns true only when `bundlePath` is a permanently installed `.app` under
+    /// `/Applications` or `~/Applications` (never inside a mounted DMG `/Volumes/...`,
+    /// Gatekeeper AppTranslocation, `Downloads`, or `.build/`).
+    public static func isPermanentAppBundlePath(
+        _ bundlePath: String,
+        homeDirectory: String = NSHomeDirectory()
+    ) -> Bool {
+        let normalized = WorkspaceMatcher.normalize(bundlePath)
+        guard normalized.hasSuffix(".app") else { return false }
+        if normalized.hasPrefix("/Volumes/") || normalized.contains("/AppTranslocation/") {
+            return false
+        }
+        let userApps = WorkspaceMatcher.normalize(homeDirectory) + "/Applications/"
+        return normalized.hasPrefix("/Applications/") || normalized.hasPrefix(userApps)
+    }
+
+    /// True if a symlink target clearly belongs to a Pharos binary (or is a dangling `pharos` link).
+    public static func isAutoRepairablePharosTarget(
+        _ rawTarget: String,
+        linkPath: String,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let trimmed = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let lower = trimmed.lowercased()
+        guard lower == "pharos" || lower.hasSuffix("/pharos") else { return false }
+
+        if lower.contains(".app/contents/macos/pharos")
+            || lower.contains("/caskroom/pharos/")
+            || lower.contains("/.build/") {
+            return true
+        }
+
+        let expanded: String
+        if trimmed.hasPrefix("/") {
+            expanded = trimmed
+        } else {
+            expanded = (linkPath as NSString).deletingLastPathComponent + "/" + trimmed
+        }
+        // Dangling symlink whose command name is `pharos` is safe to repair.
+        return !fileManager.fileExists(atPath: expanded)
+    }
+
     public static func inspect(
         executablePath: String,
         candidateDirectories: [String] = defaultCandidateDirectories,
@@ -81,6 +168,7 @@ public enum CLIInstallPolicy {
         let resolvedExe = resolvePath(executablePath)
         let links = candidateLinkPaths(candidateDirectories: candidateDirectories, commandName: commandName)
 
+        var firstMismatch: CLIInstallStatus?
         for linkPath in links {
             var st = stat()
             guard lstat(linkPath, &st) == 0 else { continue }
@@ -98,9 +186,16 @@ public enum CLIInstallPolicy {
                 if resolvedDest == resolvedExe {
                     return .installed(linkPath: linkPath, targetPath: resolvedExe)
                 }
-                return .pointingElsewhere(linkPath: linkPath, currentTarget: rawDest)
+                if firstMismatch == nil {
+                    firstMismatch = .pointingElsewhere(linkPath: linkPath, currentTarget: rawDest)
+                }
+            } else if firstMismatch == nil {
+                firstMismatch = .conflictFile(path: linkPath)
             }
-            return .conflictFile(path: linkPath)
+        }
+
+        if let firstMismatch {
+            return firstMismatch
         }
 
         let (preferredDir, requiresAdmin) = chooseInstallDirectory(
@@ -111,6 +206,81 @@ public enum CLIInstallPolicy {
             preferredLinkPath: preferredDir + "/" + commandName,
             requiresAdmin: requiresAdmin
         )
+    }
+
+    /// Evaluates what automatic launch-time CLI setup should do for both Intel and Apple Silicon.
+    /// - Silently installs or repairs without password whenever a candidate PATH directory is user-writable.
+    /// - Never triggers an unsolicited admin dialog on launch; returns `.needsAdminOffer` instead so the UI
+    ///   can show a one-time dismissible install prompt.
+    /// - Respects user opt-out (after manual uninstall) and refuses non-permanent bundle locations.
+    public static func autoInstallDecision(
+        bundlePath: String,
+        executablePath: String,
+        userOptedOut: Bool,
+        candidateDirectories: [String] = defaultCandidateDirectories,
+        commandName: String = "pharos",
+        homeDirectory: String = NSHomeDirectory(),
+        fileManager: FileManager = .default
+    ) -> CLIAutoInstallDecision {
+        if userOptedOut {
+            return .skip(.userOptedOut)
+        }
+        guard isPermanentAppBundlePath(bundlePath, homeDirectory: homeDirectory) else {
+            return .skip(.notPermanentAppBundle)
+        }
+
+        let resolvedExe = resolvePath(executablePath)
+        let status = inspect(
+            executablePath: resolvedExe,
+            candidateDirectories: candidateDirectories,
+            commandName: commandName,
+            fileManager: fileManager
+        )
+
+        switch status {
+        case .installed(let linkPath, _):
+            return .alreadyInstalled(linkPath: linkPath)
+
+        case .conflictFile(let path):
+            return .skip(.conflictFile(path: path))
+
+        case .notInstalled(let preferredLinkPath, let requiresAdmin):
+            let plan = CLIInstallPlan(
+                linkPath: preferredLinkPath,
+                targetPath: resolvedExe,
+                requiresAdmin: requiresAdmin
+            )
+            return requiresAdmin ? .needsAdminOffer(plan) : .installSilently(plan)
+
+        case .pointingElsewhere(let linkPath, let currentTarget):
+            guard isAutoRepairablePharosTarget(currentTarget, linkPath: linkPath, fileManager: fileManager) else {
+                return .skip(.foreignSymlink(linkPath: linkPath, currentTarget: currentTarget))
+            }
+
+            let linkParent = (linkPath as NSString).deletingLastPathComponent
+            if isDirectoryWritable(linkParent, fileManager: fileManager) {
+                let plan = CLIInstallPlan(linkPath: linkPath, targetPath: resolvedExe, requiresAdmin: false)
+                return .installSilently(plan)
+            }
+
+            // If an earlier higher-priority PATH directory is writable (e.g. /opt/homebrew/bin on Apple Silicon
+            // while /usr/local/bin/pharos is stale & root-owned), install silently in the higher-priority dir.
+            let normalizedDirs = candidateDirectories.map(WorkspaceMatcher.normalize)
+            for dir in normalizedDirs {
+                if dir == WorkspaceMatcher.normalize(linkParent) { break }
+                if fileManager.fileExists(atPath: dir), fileManager.isWritableFile(atPath: dir) {
+                    let plan = CLIInstallPlan(
+                        linkPath: dir + "/" + commandName,
+                        targetPath: resolvedExe,
+                        requiresAdmin: false
+                    )
+                    return .installSilently(plan)
+                }
+            }
+
+            let plan = CLIInstallPlan(linkPath: linkPath, targetPath: resolvedExe, requiresAdmin: true)
+            return .needsAdminOffer(plan)
+        }
     }
 
     public static func installPlan(

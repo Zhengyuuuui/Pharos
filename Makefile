@@ -94,14 +94,14 @@ install: app
 	open /Applications/$(APP).app
 
 install-cli:
-	@if [ -w /opt/homebrew/bin ]; then \
+	@if [ "$$(uname -m)" = "arm64" ] && [ -w /opt/homebrew/bin ]; then \
 		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /opt/homebrew/bin/pharos && \
 		echo "CLI symlink installed: /opt/homebrew/bin/pharos"; \
 	elif [ -w /usr/local/bin ]; then \
 		ln -sf /Applications/$(APP).app/Contents/MacOS/$(APP) /usr/local/bin/pharos && \
 		echo "CLI symlink installed: /usr/local/bin/pharos"; \
 	else \
-		echo "Note: symlink /Applications/$(APP).app/Contents/MacOS/$(APP) into a PATH dir to run 'pharos' directly"; \
+		echo "Note: launch Pharos.app to auto-install or authorize the 'pharos' CLI command"; \
 	fi
 
 demo-app: build assets

@@ -188,6 +188,7 @@ private struct MorphingLineToastCard: View {
 struct FloatingNotificationPillOverlay: View {
     @ObservedObject private var notifier = Notifier.shared
     @ObservedObject private var updateStore = UpdateStore.shared
+    @ObservedObject private var cliInstaller = CLIInstaller.shared
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -239,6 +240,46 @@ struct FloatingNotificationPillOverlay: View {
                 onDismiss: {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
                         notifier.dismissInAppAlert(id: alert.id)
+                    }
+                }
+            ))
+        }
+
+        if let linkPath = cliInstaller.autoInstallSuccessPath {
+            list.append(FloatingPillItem(
+                id: "cli:auto-installed:\(linkPath)",
+                icon: "terminal",
+                title: l10n.cliAutoInstalledTitle,
+                subtitle: linkPath,
+                tint: PharosColor.success,
+                actionLabel: nil,
+                autoDismissSeconds: 4.5,
+                onAction: {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        cliInstaller.dismissAutoInstallNotice()
+                    }
+                },
+                onDismiss: {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        cliInstaller.dismissAutoInstallNotice()
+                    }
+                }
+            ))
+        } else if let offer = cliInstaller.pendingAdminOffer {
+            list.append(FloatingPillItem(
+                id: "cli:admin-offer:\(offer.linkPath)",
+                icon: "terminal",
+                title: l10n.cliOfferTitle,
+                subtitle: offer.linkPath,
+                tint: PharosColor.accent,
+                actionLabel: l10n.cliInstallButton,
+                autoDismissSeconds: nil,
+                onAction: {
+                    cliInstaller.install()
+                },
+                onDismiss: {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                        cliInstaller.dismissAdminOffer()
                     }
                 }
             ))

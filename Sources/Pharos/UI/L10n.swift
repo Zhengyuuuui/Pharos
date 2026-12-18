@@ -2673,6 +2673,18 @@ final class L10n: ObservableObject {
     var cliManualCommandCopied: String {
         en ? "Install command copied to clipboard." : "安装命令已复制到剪贴板。"
     }
+    var cliAutoInstalledTitle: String {
+        en ? "`pharos` CLI ready" : "已自动配置 pharos 终端命令"
+    }
+    var cliOfferTitle: String {
+        en ? "Enable `pharos` CLI command" : "一键启用 pharos 终端命令"
+    }
+    func cliOnboardingReady(_ linkPath: String) -> String {
+        en ? "Ready (\(linkPath))" : "已自动就绪 (\(linkPath))"
+    }
+    var cliOnboardingConflict: String {
+        en ? "Existing file in PATH" : "PATH 存在同名文件"
+    }
     var footerCrafted: String { en ? "By zys" : "由 zys 精心打造" }
     var trafficLightGlassTitle: String { en ? "Traffic Lights Glass Transparency" : "交通灯毛玻璃透明度" }
     var trafficLightGlassHint: String {
