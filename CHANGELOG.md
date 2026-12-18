@@ -8,6 +8,7 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 ---
 
 ## 目录 / Quick Links
+- [v3.5.0 (2026-12-18)](#v350--2026-12-18) — Universal Binary (`arm64` + `x86_64`) & macOS 12–26 Support, Automatic `pharos` CLI Setup, AI Chat Bento, Browser Ferry Tickets & Spatial Configurator, Flat Segmented Disk Usage / Apple Silicon + Intel 通用二进制与 macOS 12+ 全系兼容、双芯片自动安装 `pharos` CLI、AI 对话嵌合 Bento、浏览器层叠船票与空间飞入配置、扁平蓝色磁盘用量
 - [v3.4.0 (2026-12-04)](#v340--2026-12-04) — Dashboard Lighthouse Stamps & Memory Mosaic, Unified CPU/Memory `ProcessWatchdog` & Auto-Kill, `pharos --mac status` Geek Audit CLI, Non-Blocking Fan Protocol v7 & Apple Silicon CPU Telemetry / Dashboard 灯塔邮票与内存拼图、统一 CPU/内存失控诊断与自动熔断、`pharos --mac status` 终端验机命令行、风扇无感接管 v7 与 M 系列真实 CPU 采样
 - [v3.3.0 (2026-11-29)](#v330--2026-11-29) — Decoupled Sidebar, Live System Power & Single-Fan Adaptation, Vertical Clock-Drum Wheels, Configurable Alert Thresholds & 48% Memory Footprint Reduction / 主侧边栏解耦、整机实时功耗与单风扇适配、垂直时钟滚轮、全指标可调阈值与 48% 内存压降
 - [v3.2.0 (2026-11-07)](#v320--2026-11-07) — Spotlight Node Popover, Active Concurrency Ping, In-App Edge Self-Update & Slim Scroller / Spotlight 风格出口节点选择浮窗、并发主动测速刷新、边缘自更新与极窄滚动条降噪
@@ -24,6 +25,29 @@ Times are UTC+8. 时间为北京时间（UTC+8）。
 - [v2.1 (2026-10-13)](#v21--2026-10-13-1327) — SMC Fans & Temperature / SMC 风扇与温度监控
 - [v2.0 (2026-10-13)](#v20--2026-10-13-1233) — Multi-Chromium Browser Instances / 多 Chromium 浏览器实例管理
 - [Earlier Versions (2026-10-10 ~ 2026-10-13)](#2026-10-13--disk-usage--browser-favorites--磁盘用量与浏览器收藏)
+
+---
+
+### v3.5.0 — 2026-12-18
+
+> Author / 作者：zys
+
+**English**
+- **Universal Binary (`arm64` + `x86_64`) & macOS 12–26 Compatibility**:
+  - Built and verified all shipped binaries (`Pharos`, `pharos-fand`, `pharos-battd`) as Universal Binaries (`lipo` + strict inside-out `codesign`) in a single `Pharos-3.5.0.dmg` supporting both Apple Silicon and Intel Macs.
+  - Lowered deployment target to **macOS 12 Monterey**, adding `Sources/Pharos/Compat/` (`LegacyStatusBarController`, `LoginItemCompat`, `SwiftUICompat` bridges for `Charts`, `Layout`, `Grid`, `ViewThatFits`, `ContentUnavailableView`, and animations).
+- **Automatic `pharos` CLI Installation on Release Download & In-App Update (`CLIInstallPolicy` + `CLIInstaller`)**:
+  - Automatically links `pharos` into `/opt/homebrew/bin/pharos` (Apple Silicon) or `/usr/local/bin/pharos` (Intel / system-default) silently on launch and in-app updates when writable, or shows a non-intrusive one-time install offer when admin privileges are required—with strict DMG/AppTranslocation/foreign-symlink guards, opt-out respect after manual uninstall, and symlink-safe `pharos --version`.
+- **Subpage Redesigns (AI Chats, Browser Ferry Tickets & Disk Usage)**:
+  - Redesigned **AI Chat Management** with size-driven perceptual depth interlocking Bento (`AgentStorageTreemap`); redesigned **Browsers & Proxy** as stacked horizontal serrated maritime ferry tickets with calibrated dark-mode tiers, a frosted spatial flight configurator, local profile auto-discovery, Finder folder import, and safe Trash deletion; streamlined **Disk Usage** into crisp flat blue segmented bars separating macOS purgeable space (`1,959` unit test assertions passing).
+
+**简体中文**
+- **Apple Silicon + Intel 通用二进制与 macOS 12–26 全面兼容**：
+  - 全量主程序与辅助进程升级为 `arm64 + x86_64` Universal Binary（单份 `Pharos-3.5.0.dmg` 同时原生支持 Intel 与 M 系列芯片，经 `make verify-arch` 双架构与严格签名校验）；最低部署目标下调至 **macOS 12 Monterey**，补齐 `Sources/Pharos/Compat/` 兼容层。
+- **双芯片 Release 包自动安装 `pharos` 终端命令 (`CLIInstallPolicy` + `CLIInstaller`)**：
+  - 从 GitHub Release `.dmg` 拖入 `/Applications` 或应用内自更新后自动按架构配置 `pharos` 软链（Apple Silicon 优先 `/opt/homebrew/bin`，Intel 锁定 `/usr/local/bin`；可写时免密静默生效，需提权时提供一次性底部轻提示一键授权，同时支持手动卸载退出与防误覆盖保护），并修复软链 `pharos --version` 版本解析。
+- **核心子页面视觉重构（AI 对话 · 浏览器船票 · 磁盘用量）**：
+  - **AI 对话管理**重构为体积色深嵌合 Bento；**浏览器与代理网络**重构为层叠锯齿海事船票 + 窗口毛玻璃空间飞入配置面板，并新增本地 Profile 发现、Finder 导入与安全移入废纸篓；**磁盘用量**精简为扁平蓝色分段长条并清晰分离 macOS 可清除空间（全库 **1,959 项单元测试全部通过**）。
 
 ---
 
