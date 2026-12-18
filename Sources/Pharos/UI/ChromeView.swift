@@ -108,17 +108,17 @@ struct BrowserNetworkView: View {
                 router.editingPresetId = nil
             }
         }
-        .onChange(of: router.editingPresetId) { _, id in
+        .onValueChange(of: router.editingPresetId) { id in
             if let id {
                 presentPreset(id: id, entries: entries)
                 router.editingPresetId = nil
             }
         }
-        .onChange(of: store.lastScan) { _, _ in
+        .onValueChange(of: store.lastScan) { _ in
             chrome.loadProfileNames(entries.map(\.config.profileKey))
             chrome.refreshDiscoveredProfiles(running: store.chrome)
         }
-        .onChange(of: chrome.presets) { _, _ in
+        .onValueChange(of: chrome.presets) { _ in
             chrome.refreshDiscoveredProfiles(running: store.chrome)
         }
     }
@@ -693,7 +693,7 @@ private struct BrowserFerryTicketDeck: View {
         if reduceMotion {
             pinnedKey = next
         } else {
-            withAnimation(.spring(duration: 0.24, bounce: 0.03)) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.92)) {
                 pinnedKey = next
             }
         }
@@ -706,9 +706,9 @@ private struct BrowserFerryTicketDeck: View {
             return
         }
         pendingHoverTask?.cancel()
-        let dwellMs = hoveredKey == nil ? 90 : 45
+        let dwellSeconds = hoveredKey == nil ? 0.090 : 0.045
         pendingHoverTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(dwellMs))
+            await Task.sleepSeconds(dwellSeconds)
             guard !Task.isCancelled, isInsideDeck else { return }
             setHovered(key)
         }
@@ -719,7 +719,7 @@ private struct BrowserFerryTicketDeck: View {
         if reduceMotion {
             hoveredKey = key
         } else {
-            withAnimation(.spring(duration: 0.24, bounce: 0.03)) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.92)) {
                 hoveredKey = key
             }
         }
@@ -728,7 +728,7 @@ private struct BrowserFerryTicketDeck: View {
     private func scheduleCollapse() {
         collapseTask?.cancel()
         collapseTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(160))
+            await Task.sleepSeconds(0.160)
             guard !Task.isCancelled, !isInsideDeck else { return }
             setHovered(nil)
         }
@@ -1009,7 +1009,7 @@ private struct BrowserFerryTicketCard: View {
                         .help(copiedCommand ? l10n.copied : l10n.copyLaunchCommand)
                         .task(id: copiedCommand) {
                             guard copiedCommand else { return }
-                            try? await Task.sleep(for: .seconds(1.5))
+                            await Task.sleepSeconds(1.5)
                             copiedCommand = false
                         }
 
@@ -1139,16 +1139,16 @@ private struct BrowserFerryTicketCard: View {
                 onHoverEnter()
             }
         }
-        .onChange(of: showNodePopover) { _, open in
+        .onValueChange(of: showNodePopover) { open in
             onInteractionLockChanged(open || showCustomProxyPrompt || armedRemove || showDeleteProfileConfirm)
         }
-        .onChange(of: showCustomProxyPrompt) { _, open in
+        .onValueChange(of: showCustomProxyPrompt) { open in
             onInteractionLockChanged(open || showNodePopover || armedRemove || showDeleteProfileConfirm)
         }
-        .onChange(of: armedRemove) { _, armed in
+        .onValueChange(of: armedRemove) { armed in
             onInteractionLockChanged(armed || showNodePopover || showCustomProxyPrompt || showDeleteProfileConfirm)
         }
-        .onChange(of: showDeleteProfileConfirm) { _, open in
+        .onValueChange(of: showDeleteProfileConfirm) { open in
             onInteractionLockChanged(open || showNodePopover || showCustomProxyPrompt || armedRemove)
         }
         .help(detailedTooltip(c))
@@ -1255,7 +1255,7 @@ private struct BrowserFerryTicketCard: View {
             Button {
                 chrome.startWithNodeCheck(entry.config, running: store.chrome, listening: store.state.listeningPorts)
                 Task {
-                    try? await Task.sleep(for: .seconds(1))
+                    await Task.sleepSeconds(1)
                     await store.refresh()
                 }
             } label: {
@@ -1284,7 +1284,7 @@ private struct BrowserFerryTicketCard: View {
 
     private func routingPatchbay(_ c: ChromeConfig, tone: FerryTicketTone) -> some View {
         let clashPort = clash.snapshot.mixedPort > 0 ? clash.snapshot.mixedPort : 7890
-        return BrowserRouteFlowLayout(spacing: 3, lineSpacing: 4) {
+        return BrowserRouteFlow(spacing: 3, lineSpacing: 4) {
             routeSegment(title: l10n.proxySystemShort, isSelected: isFollowSystem(c), tone: tone) {
                 applyProxyFollowSystem(c)
             }
@@ -1488,7 +1488,7 @@ private struct BrowserFerryTicketCard: View {
             }
             let modeName = modeDisplayName(target)
             withAnimation { hotSwitchToast = l10n.relaunchSuccessToast(modeName) }
-            try? await Task.sleep(for: .seconds(2.5))
+            await Task.sleepSeconds(2.5)
             withAnimation { hotSwitchToast = nil }
         }
     }
@@ -1541,7 +1541,7 @@ private struct BrowserFerryTicketCard: View {
                     let ok = await clash.switchProxy(groupName: config.dedicatedGroupName, nodeName: name)
                     if ok {
                         withAnimation { hotSwitchToast = l10n.proxyNodeSwitchedToast(name, port) }
-                        try? await Task.sleep(for: .seconds(2.5))
+                        await Task.sleepSeconds(2.5)
                         withAnimation { hotSwitchToast = nil }
                     }
                 }
@@ -1670,6 +1670,25 @@ private struct TicketBarcodeView: View {
 
 // MARK: - Wrapping Patchbay Pill Layout
 
+private struct BrowserRouteFlow<Content: View>: View {
+    var spacing: CGFloat = 3
+    var lineSpacing: CGFloat = 4
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            BrowserRouteFlowLayout(spacing: spacing, lineSpacing: lineSpacing) {
+                content()
+            }
+        } else {
+            HStack(spacing: spacing) {
+                content()
+            }
+        }
+    }
+}
+
+@available(macOS 13.0, *)
 private struct BrowserRouteFlowLayout: Layout {
     var spacing: CGFloat = 3
     var lineSpacing: CGFloat = 4
@@ -2089,7 +2108,7 @@ struct BrowserTicketModalOverlay: View {
                     .buttonStyle(.plain)
                     .task(id: copiedCommand) {
                         guard copiedCommand else { return }
-                        try? await Task.sleep(for: .seconds(1.5))
+                        await Task.sleepSeconds(1.5)
                         copiedCommand = false
                     }
 
@@ -2212,7 +2231,7 @@ struct BrowserTicketModalOverlay: View {
         let mode = currentProxyMode
         let clashPort = clash.snapshot.mixedPort > 0 ? clash.snapshot.mixedPort : 7890
 
-        return BrowserRouteFlowLayout(spacing: 3, lineSpacing: 4) {
+        return BrowserRouteFlow(spacing: 3, lineSpacing: 4) {
             proxyPill(l10n.proxySystemShort, selected: mode == "system", tone: tone) {
                 proxy = ""
                 nodeName = ""
@@ -2425,24 +2444,48 @@ struct BrowserTicketModalOverlay: View {
         guard !isDismissing else { return }
         isDismissing = true
         if reduceMotion {
-            withAnimation(.easeOut(duration: 0.14)) {
-                cardInCenter = false
-                cardOpacity = 0
-                backdropOpacity = 0
-            } completion: {
-                router.browserTicketModal = nil
-                router.browserTicketSourcePoint = nil
+            if #available(macOS 14.0, *) {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    cardInCenter = false
+                    cardOpacity = 0
+                    backdropOpacity = 0
+                } completion: {
+                    router.browserTicketModal = nil
+                    router.browserTicketSourcePoint = nil
+                }
+            } else {
+                withAnimation(.easeOut(duration: 0.14)) {
+                    cardInCenter = false
+                    cardOpacity = 0
+                    backdropOpacity = 0
+                }
+                Task { @MainActor in
+                    await Task.sleepSeconds(0.15)
+                    router.browserTicketModal = nil
+                    router.browserTicketSourcePoint = nil
+                }
             }
             return
         }
 
         // Finite cubic-bezier flight back to exact click point; opacity & frosted blur finish
         // cleanly to 0.000 right as the ticket lands so unmounting has zero visual snap or cut.
-        withAnimation(.timingCurve(0.38, 0.0, 0.22, 1.0, duration: 0.28)) {
-            cardInCenter = false
-        } completion: {
-            router.browserTicketModal = nil
-            router.browserTicketSourcePoint = nil
+        if #available(macOS 14.0, *) {
+            withAnimation(.timingCurve(0.38, 0.0, 0.22, 1.0, duration: 0.28)) {
+                cardInCenter = false
+            } completion: {
+                router.browserTicketModal = nil
+                router.browserTicketSourcePoint = nil
+            }
+        } else {
+            withAnimation(.timingCurve(0.38, 0.0, 0.22, 1.0, duration: 0.28)) {
+                cardInCenter = false
+            }
+            Task { @MainActor in
+                await Task.sleepSeconds(0.29)
+                router.browserTicketModal = nil
+                router.browserTicketSourcePoint = nil
+            }
         }
         withAnimation(.easeIn(duration: 0.22)) {
             cardOpacity = 0
@@ -2563,7 +2606,7 @@ private struct PopoverChromeRow: View {
                 IconButton(systemImage: "play.fill", help: l10n.startChrome, tint: PharosColor.textPrimary) {
                     chrome.startWithNodeCheck(entry.config, running: store.chrome, listening: store.state.listeningPorts)
                     Task {
-                        try? await Task.sleep(for: .seconds(1))
+                        await Task.sleepSeconds(1)
                         await store.refresh()
                     }
                 }

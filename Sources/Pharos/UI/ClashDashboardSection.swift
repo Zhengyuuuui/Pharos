@@ -149,7 +149,7 @@ struct ClashDashboardSection: View {
                     PharosCloseButton(help: l10n.dismiss) { clash.notificationBanner = nil }
                 }
                 .task(id: note) {
-                    try? await Task.sleep(for: .seconds(3))
+                    await Task.sleepSeconds(3)
                     clash.notificationBanner = nil
                 }
             }

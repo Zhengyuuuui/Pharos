@@ -8,7 +8,11 @@ enum PharosMain {
         if let command = PharosCLI.parse(arguments: Array(CommandLine.arguments.dropFirst())) {
             exit(PharosCLI.run(command))
         }
-        PharosApp.main()
+        if #available(macOS 13.0, *) {
+            PharosApp.main()
+        } else {
+            LegacyAppRunner.run()
+        }
     }
 }
 
@@ -97,7 +101,7 @@ enum PharosCLI {
             return 0
 
         case .version:
-            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+            let version = CLIInstallPolicy.resolveBundleVersion(executableArgument: CommandLine.arguments.first)
             print("Pharos \(version)")
             return 0
 

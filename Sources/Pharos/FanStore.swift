@@ -388,7 +388,7 @@ final class FanStore: ObservableObject {
     private func scheduleShortRecheck() {
         guard shortRecheckTask == nil, isInstalled else { return }
         shortRecheckTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(300))
+            await Task.sleepSeconds(0.3)
             guard let self, !Task.isCancelled else { return }
             self.shortRecheckTask = nil
             self.beat()
@@ -537,7 +537,7 @@ final class FanStore: ObservableObject {
                 let reply = await Task.detached { FanStore.send(.status) }.value
                 self.handle(reply, failure: nil)
                 if self.helper == .ready && !self.helperNeedsUpdate { return }
-                try? await Task.sleep(for: .milliseconds(500))
+                await Task.sleepSeconds(0.5)
             }
         }
     }

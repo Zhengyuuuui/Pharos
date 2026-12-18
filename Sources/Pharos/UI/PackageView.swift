@@ -46,10 +46,10 @@ struct PackageView: View {
         .onAppear {
             store.scanIfNeeded()
         }
-        .onChange(of: store.selectedEcosystem) { _, _ in
+        .onValueChange(of: store.selectedEcosystem) { _ in
             displayLimit = 60
         }
-        .onChange(of: store.selectedProjectSummary?.id) { _, _ in
+        .onValueChange(of: store.selectedProjectSummary?.id) { _ in
             isDetailedExpanded = nil
         }
         .alert(isPresented: $showUninstallAlert) {
@@ -132,7 +132,7 @@ struct PackageView: View {
                 if store.isScanning {
                     loadingPlaceholder
                 } else {
-                    ContentUnavailableView(l10n.noPackagesFound, systemImage: "shippingbox", description: Text(l10n.searchPackages))
+                    PharosUnavailableView(l10n.noPackagesFound, systemImage: "shippingbox", description: l10n.searchPackages)
                         .frame(maxWidth: .infinity, minHeight: 180)
                 }
             } else {
@@ -332,7 +332,7 @@ struct PackageView: View {
 
                         // Packages List
                         if store.filteredProjectPackages.isEmpty {
-                            ContentUnavailableView(l10n.noPackagesFound, systemImage: "shippingbox")
+                            PharosUnavailableView(l10n.noPackagesFound, systemImage: "shippingbox")
                                 .frame(maxWidth: .infinity, minHeight: 120)
                         } else {
                             LazyVStack(alignment: .leading, spacing: 8) {
@@ -345,7 +345,7 @@ struct PackageView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             } else {
-                ContentUnavailableView(l10n.noProjects, systemImage: "folder.badge.questionmark", description: Text(l10n.selectProjectPrompt))
+                PharosUnavailableView(l10n.noProjects, systemImage: "folder.badge.questionmark", description: l10n.selectProjectPrompt)
                     .frame(maxWidth: .infinity, minHeight: 180)
             }
         }

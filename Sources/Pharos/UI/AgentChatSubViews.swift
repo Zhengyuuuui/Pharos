@@ -197,7 +197,7 @@ struct AgentEditorDetailPage: View {
                     Text(ByteFormat.disk(summary?.totalBytes ?? 0))
                         .font(PharosFont.metricValue)
                         .foregroundStyle(PharosColor.textPrimary)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                     Text(l10n.totalStorageSize)
                         .font(PharosFont.caption)
                         .foregroundStyle(PharosColor.textTertiary)
@@ -438,7 +438,7 @@ struct AgentDatabaseDeck: View {
                 containerWidth = width
             }
         }
-        .onChange(of: entries.map(\.id)) { _, ids in
+        .onValueChange(of: entries.map(\.id)) { ids in
             if let inspected = inspectedEntryID, !ids.contains(inspected) {
                 inspectedEntryID = nil
             }
@@ -459,7 +459,7 @@ struct AgentDatabaseDeck: View {
 
         case .weightedPair(let left, let right, let leftFrac):
             if isWide {
-                ProportionalHStackLayout(weights: [leftFrac, 1 - leftFrac], spacing: PharosSpacing.m) {
+                ProportionalHStack(weights: [leftFrac, 1 - leftFrac], spacing: PharosSpacing.m) {
                     dbCard(left, tier: .hero, totalBytes: totalBytes, maxBytes: maxBytes)
                     dbCard(right, tier: .companionTop, totalBytes: totalBytes, maxBytes: maxBytes)
                 }
@@ -473,7 +473,7 @@ struct AgentDatabaseDeck: View {
 
         case .interlockingHero(let lead, let topRight, let bottomRight, let leadFrac):
             if isWide {
-                ProportionalHStackLayout(weights: [leadFrac, 1 - leadFrac], spacing: PharosSpacing.m) {
+                ProportionalHStack(weights: [leadFrac, 1 - leadFrac], spacing: PharosSpacing.m) {
                     dbCard(lead, tier: .hero, totalBytes: totalBytes, maxBytes: maxBytes)
                         .frame(height: Self.heroHeight)
 
@@ -497,7 +497,7 @@ struct AgentDatabaseDeck: View {
 
         case .weightedRow(let weighted):
             if isWide || weighted.count <= 2 {
-                ProportionalHStackLayout(weights: weighted.map(\.weightFraction), spacing: PharosSpacing.m) {
+                ProportionalHStack(weights: weighted.map(\.weightFraction), spacing: PharosSpacing.m) {
                     ForEach(weighted) { w in
                         dbCard(w.item, tier: .medium, totalBytes: totalBytes, maxBytes: maxBytes)
                             .frame(height: 94)
@@ -569,7 +569,7 @@ struct AgentDatabaseDeck: View {
         if reduceMotion {
             inspectedEntryID = next
         } else {
-            withAnimation(.spring(duration: 0.24, bounce: 0.0)) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.96)) {
                 inspectedEntryID = next
             }
         }

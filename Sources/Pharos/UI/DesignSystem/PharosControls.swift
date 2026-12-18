@@ -226,7 +226,7 @@ struct PharosConfirmButton: View {
                 // Return could kill the wrong process. Destructive confirm must be a click.
                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 .task {
-                    try? await Task.sleep(for: .seconds(timeout))
+                    await Task.sleepSeconds(timeout)
                     withAnimation(.easeOut(duration: 0.15)) { armed = false }
                 }
                 .background(

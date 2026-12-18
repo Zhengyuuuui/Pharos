@@ -38,7 +38,7 @@ struct AgentChatView: View {
             }
         }
         .clipped()
-        .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.0), value: store.selectedEditor)
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.96), value: store.selectedEditor)
         .onAppear { store.scanIfNeeded() }
         .onExitCommand {
             store.resetSelection()
@@ -254,7 +254,7 @@ private struct AgentOverviewPage: View {
             .buttonStyle(.plain)
 
             if showInactive {
-                FlowLayout(spacing: PharosSpacing.s - 2) {
+                PharosFlow(spacing: PharosSpacing.s - 2, minColumnWidth: 110) {
                     ForEach(store.inactiveEditors) { ed in
                         HStack(spacing: 5) {
                             AgentEditorIconView(editor: ed, size: 14)
@@ -328,7 +328,7 @@ private struct AgentViewfinderHUD: View {
                 Text(ByteFormat.disk(store.totalSize))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(PharosColor.textPrimary)
-                    .contentTransition(.numericText())
+                    .pharosNumericTextTransition()
             }
 
             hudDot
@@ -336,7 +336,7 @@ private struct AgentViewfinderHUD: View {
             Text(l10n.agentHudDbsAndSessions(store.totalDatabases, store.totalConversations))
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(PharosColor.textSecondary)
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
 
             if store.orphanedCount > 0 {
                 hudDot
@@ -348,7 +348,7 @@ private struct AgentViewfinderHUD: View {
                     Text("\(store.orphanedCount)")
                         .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                         .foregroundStyle(PharosColor.error)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                 }
                 .help("\(l10n.agentHudOrphaned(store.orphanedCount, size: ByteFormat.short(store.orphanedSize))) · \(l10n.orphanedWarning)")
             }
@@ -369,6 +369,27 @@ private struct AgentViewfinderHUD: View {
 
 // MARK: - Native SwiftUI Proportional Horizontal Layout (Zero GeometryReader Jitter)
 
+/// macOS 12+ wrapper around `ProportionalHStackLayout` (uses exact proportional widths on macOS 13+
+/// and falls back cleanly to an equal-width HStack on macOS 12).
+struct ProportionalHStack<Content: View>: View {
+    let weights: [Double]
+    var spacing: CGFloat = PharosSpacing.m
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(macOS 13.0, *) {
+            ProportionalHStackLayout(weights: weights, spacing: spacing) {
+                content()
+            }
+        } else {
+            HStack(spacing: spacing) {
+                content()
+            }
+        }
+    }
+}
+
+@available(macOS 13.0, *)
 struct ProportionalHStackLayout: Layout {
     let weights: [Double]
     var spacing: CGFloat = PharosSpacing.m
@@ -443,7 +464,7 @@ private struct AgentUnifiedEditorBento: View {
 
                 case .weightedPair(let left, let right, let leftFrac):
                     if isWide {
-                        ProportionalHStackLayout(weights: [leftFrac, 1 - leftFrac], spacing: PharosSpacing.m) {
+                        ProportionalHStack(weights: [leftFrac, 1 - leftFrac], spacing: PharosSpacing.m) {
                             card(left, tier: .hero, maxStorageBytes: maxStorageBytes)
                             card(right, tier: .companionTop, maxStorageBytes: maxStorageBytes)
                         }
@@ -457,7 +478,7 @@ private struct AgentUnifiedEditorBento: View {
 
                 case .interlockingHero(let lead, let topRight, let bottomRight, let leadFrac):
                     if isWide {
-                        ProportionalHStackLayout(weights: [leadFrac, 1 - leadFrac], spacing: PharosSpacing.m) {
+                        ProportionalHStack(weights: [leadFrac, 1 - leadFrac], spacing: PharosSpacing.m) {
                             card(lead, tier: .hero, maxStorageBytes: maxStorageBytes)
                                 .frame(height: Self.heroHeight)
 
@@ -481,7 +502,7 @@ private struct AgentUnifiedEditorBento: View {
 
                 case .weightedRow(let weighted):
                     if isWide || weighted.count <= 2 {
-                        ProportionalHStackLayout(weights: weighted.map(\.weightFraction), spacing: PharosSpacing.m) {
+                        ProportionalHStack(weights: weighted.map(\.weightFraction), spacing: PharosSpacing.m) {
                             ForEach(weighted) { w in
                                 card(w.item, tier: .medium, maxStorageBytes: maxStorageBytes)
                                     .frame(height: 94)
@@ -1182,54 +1203,81 @@ struct AgentStorageMosaicView: View {
             .foregroundStyle(ink)
             .fixedSize()
 
-        return ViewThatFits {
-            if tileSize.height >= detailMinimumHeight && tileSize.width >= 96 {
-                VStack(alignment: .leading, spacing: PharosSpacing.xs) {
-                    HStack(spacing: PharosSpacing.xs + 2) {
-                        if tileSize.width >= 120 && tileSize.height >= 64 {
-                            AgentEditorIconView(editor: summary.editor, customAppPath: summary.customAppPath, size: 18)
+        return Group {
+            if #available(macOS 13.0, *) {
+                ViewThatFits {
+                    if tileSize.height >= detailMinimumHeight && tileSize.width >= 96 {
+                        VStack(alignment: .leading, spacing: PharosSpacing.xs) {
+                            HStack(spacing: PharosSpacing.xs + 2) {
+                                if tileSize.width >= 120 && tileSize.height >= 64 {
+                                    AgentEditorIconView(editor: summary.editor, customAppPath: summary.customAppPath, size: 18)
+                                }
+                                Text(summary.displayName)
+                                    .font(PharosFont.rowLabel.weight(.semibold))
+                                    .foregroundStyle(ink)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: tileSize.width - 2 * PharosSpacing.s, alignment: .leading)
+
+                            Text(sizeText)
+                                .font(PharosFont.captionDigits)
+                                .foregroundStyle(ink.opacity(0.82))
+                                .lineLimit(1)
+                                .fixedSize()
                         }
+                        .fixedSize()
+                        .padding(.horizontal, PharosSpacing.s + 2)
+                        .padding(.vertical, PharosSpacing.s)
+                    }
+
+                    if tileSize.height >= detailMinimumHeight {
+                        VStack(alignment: .leading, spacing: PharosSpacing.xxs) {
+                            compactName
+                            Text(sizeText)
+                                .font(PharosFont.captionDigits)
+                                .foregroundStyle(ink.opacity(0.8))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        .fixedSize()
+                        .padding(.horizontal, PharosSpacing.s)
+                        .padding(.vertical, PharosSpacing.xs)
+                    }
+
+                    compactName
+                        .padding(.horizontal, PharosSpacing.s)
+                        .padding(.vertical, PharosSpacing.xxs)
+
+                    initial
+                        .padding(.horizontal, PharosSpacing.xs)
+                        .padding(.vertical, PharosSpacing.xxs)
+
+                    Color.clear.frame(width: 0, height: 0)
+                }
+            } else {
+                if tileSize.height >= detailMinimumHeight && tileSize.width >= 96 {
+                    VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                         Text(summary.displayName)
                             .font(PharosFont.rowLabel.weight(.semibold))
                             .foregroundStyle(ink)
                             .lineLimit(1)
+                        Text(sizeText)
+                            .font(PharosFont.captionDigits)
+                            .foregroundStyle(ink.opacity(0.82))
+                            .lineLimit(1)
                     }
-                    .frame(maxWidth: tileSize.width - 2 * PharosSpacing.s, alignment: .leading)
-
-                    Text(sizeText)
-                        .font(PharosFont.captionDigits)
-                        .foregroundStyle(ink.opacity(0.82))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-                .fixedSize()
-                .padding(.horizontal, PharosSpacing.s + 2)
-                .padding(.vertical, PharosSpacing.s)
-            }
-
-            if tileSize.height >= detailMinimumHeight {
-                VStack(alignment: .leading, spacing: PharosSpacing.xxs) {
+                    .padding(.horizontal, PharosSpacing.s + 2)
+                    .padding(.vertical, PharosSpacing.s)
+                } else if tileSize.width >= 56 && tileSize.height >= 24 {
                     compactName
-                    Text(sizeText)
-                        .font(PharosFont.captionDigits)
-                        .foregroundStyle(ink.opacity(0.8))
-                        .lineLimit(1)
-                        .fixedSize()
+                        .padding(.horizontal, PharosSpacing.s)
+                        .padding(.vertical, PharosSpacing.xxs)
+                } else if min(tileSize.width, tileSize.height) >= 22 {
+                    initial
+                        .padding(.horizontal, PharosSpacing.xs)
+                        .padding(.vertical, PharosSpacing.xxs)
                 }
-                .fixedSize()
-                .padding(.horizontal, PharosSpacing.s)
-                .padding(.vertical, PharosSpacing.xs)
             }
-
-            compactName
-                .padding(.horizontal, PharosSpacing.s)
-                .padding(.vertical, PharosSpacing.xxs)
-
-            initial
-                .padding(.horizontal, PharosSpacing.xs)
-                .padding(.vertical, PharosSpacing.xxs)
-
-            Color.clear.frame(width: 0, height: 0)
         }
         .accessibilityHidden(true)
     }

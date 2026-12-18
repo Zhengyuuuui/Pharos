@@ -206,9 +206,9 @@ private struct PrimaryVolumeCard: View {
 
                         Button(action: onReveal) {
                             Text(volume.path)
+                                .underline(isPathHovered, color: nil)
                                 .font(.system(size: 11, design: .monospaced))
                                 .foregroundStyle(isPathHovered ? PharosColor.textPrimary : PharosColor.textSecondary)
-                                .underline(isPathHovered)
                         }
                         .buttonStyle(.plain)
                         .onHover { isPathHovered = $0 }
@@ -226,7 +226,7 @@ private struct PrimaryVolumeCard: View {
                             .foregroundStyle(
                                 volume.usedFraction >= 0.85 ? VolumeBar.tint(volume.usedFraction) : PharosColor.textPrimary
                             )
-                            .contentTransition(.numericText())
+                            .pharosNumericTextTransition()
                         Text(l10n.diskAvailable)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(PharosColor.textSecondary)

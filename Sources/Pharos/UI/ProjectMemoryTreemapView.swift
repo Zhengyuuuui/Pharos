@@ -67,7 +67,7 @@ struct ProjectMemoryTreemapView: View {
                 }
             }
         }
-        .onChange(of: selected?.id) { _, id in
+        .onValueChange(of: selected?.id) { id in
             if id == nil { selection = nil }
         }
     }
@@ -110,6 +110,7 @@ struct ProjectMemoryTreemapView: View {
         .position(x: tile.frame.midX, y: tile.frame.midY)
     }
 
+    @ViewBuilder
     private func stoneLabel(name: String, memory: String, size: CGSize) -> some View {
         let compactName = Text(name)
             .font(PharosFont.caption.weight(.medium))
@@ -119,40 +120,70 @@ struct ProjectMemoryTreemapView: View {
             .font(PharosFont.caption.weight(.semibold))
             .fixedSize()
 
-        return ViewThatFits {
-            if size.height >= memoryMinimumHeight {
-                VStack(alignment: .leading, spacing: PharosSpacing.xxs) {
-                    ViewThatFits(in: .horizontal) {
+        if #available(macOS 13.0, *) {
+            ViewThatFits {
+                if size.height >= memoryMinimumHeight {
+                    VStack(alignment: .leading, spacing: PharosSpacing.xxs) {
+                        ViewThatFits(in: .horizontal) {
+                            Text(name)
+                                .font(PharosFont.rowLabel)
+                                .lineLimit(1)
+                                .fixedSize()
+                            compactName
+                            initial
+                        }
+                        .frame(width: size.width - 2 * PharosSpacing.s, alignment: .leading)
+
+                        Text(memory)
+                            .font(PharosFont.captionDigits)
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                    .fixedSize()
+                    .padding(.horizontal, PharosSpacing.s)
+                    .padding(.vertical, PharosSpacing.xs)
+                }
+
+                compactName
+                    .padding(.horizontal, PharosSpacing.s)
+                    .padding(.vertical, PharosSpacing.xxs)
+
+                initial
+                    .padding(.horizontal, PharosSpacing.xs)
+                    .padding(.vertical, PharosSpacing.xxs)
+
+                Color.clear.frame(width: 0, height: 0)
+            }
+            .accessibilityHidden(true)
+        } else {
+            Group {
+                if size.height >= memoryMinimumHeight {
+                    VStack(alignment: .leading, spacing: PharosSpacing.xxs) {
                         Text(name)
                             .font(PharosFont.rowLabel)
                             .lineLimit(1)
-                            .fixedSize()
-                        compactName
-                        initial
+                            .frame(maxWidth: max(0, size.width - 2 * PharosSpacing.s), alignment: .leading)
+
+                        Text(memory)
+                            .font(PharosFont.captionDigits)
+                            .lineLimit(1)
                     }
-                    .frame(width: size.width - 2 * PharosSpacing.s, alignment: .leading)
-
-                    Text(memory)
-                        .font(PharosFont.captionDigits)
+                    .padding(.horizontal, PharosSpacing.s)
+                    .padding(.vertical, PharosSpacing.xs)
+                } else if size.width >= 44 {
+                    Text(name)
+                        .font(PharosFont.caption.weight(.medium))
                         .lineLimit(1)
-                        .fixedSize()
+                        .padding(.horizontal, PharosSpacing.s)
+                        .padding(.vertical, PharosSpacing.xxs)
+                } else {
+                    initial
+                        .padding(.horizontal, PharosSpacing.xs)
+                        .padding(.vertical, PharosSpacing.xxs)
                 }
-                .fixedSize()
-                .padding(.horizontal, PharosSpacing.s)
-                .padding(.vertical, PharosSpacing.xs)
             }
-
-            compactName
-                .padding(.horizontal, PharosSpacing.s)
-                .padding(.vertical, PharosSpacing.xxs)
-
-            initial
-                .padding(.horizontal, PharosSpacing.xs)
-                .padding(.vertical, PharosSpacing.xxs)
-
-            Color.clear.frame(width: 0, height: 0)
+            .accessibilityHidden(true)
         }
-        .accessibilityHidden(true)
     }
 
     private func projectPicker(_ projects: [Project]) -> some View {

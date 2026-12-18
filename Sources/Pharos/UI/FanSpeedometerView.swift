@@ -28,7 +28,7 @@ private struct SpinningFanBlade: View {
             .onAppear {
                 isSpinning = shouldSpin
             }
-            .onChange(of: shouldSpin) { _, active in
+            .onValueChange(of: shouldSpin) { active in
                 isSpinning = active
             }
     }
@@ -355,142 +355,9 @@ public struct FanSpeedometerDialView: View {
 
     public var body: some View {
         VStack(spacing: 10) {
-            // Top Fan Identity Header
-            HStack(alignment: .center) {
-                Label(l10n.fanName(fan.index, of: count), systemImage: "fanblades.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                // Mode Badge Pill
-                Text(l10n.fanMode(fan.mode))
-                    .font(.system(size: 10, weight: .semibold))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 2)
-                    .background(
-                        Capsule().fill(
-                            fan.mode == .manual
-                                ? Color.orange.opacity(0.18)
-                                : (fan.mode == .system ? Color.blue.opacity(0.14) : Color.primary.opacity(0.08))
-                        )
-                    )
-                    .foregroundStyle(
-                        fan.mode == .manual
-                            ? Color.orange
-                            : (fan.mode == .system ? Color.blue : Color.secondary)
-                    )
-            }
-            .padding(.horizontal, 4)
-
-            // Cockpit Gauge Pod Dial
-            GeometryReader { geo in
-                let side = min(geo.size.width, geo.size.height)
-                let radius = side / 2
-
-                ZStack {
-                    // 1–3 & 5. Pre-Rasterized Static Dial Face (cached on GPU when 3D motion active)
-                    StaticDialFace(minRPM: fan.minRPM, maxRPM: fan.maxRPM, side: side, useMetalCache: is3DActive)
-                        .equatable()
-
-                    // 4. Dynamic Speed Ribbon (Smooth CoreAnimation trim, zero CPU blur)
-                    let progress = effectiveFraction * 0.75
-                    Circle()
-                        .trim(from: 0, to: max(0.0001, progress))
-                        .stroke(
-                            LinearGradient(
-                                colors: speedGradientColors(actualRPM: effectiveRPM),
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                        )
-                        .rotationEffect(.degrees(scale.circleRotationAngle))
-                        .frame(width: radius * 1.62, height: radius * 1.62)
-                        .opacity(progress > 0.001 ? 1 : 0)
-
-                    // 6. Target RPM Notch Marker (when in Manual Mode)
-                    if let target = targetRPM, target > 0, fan.mode == .manual {
-                        targetMarker(targetRPM: target, radius: radius * 0.81)
-                    }
-
-                    // 7. High-Precision Racing Needle (100% Co-axial with pivot and tick marks)
-                    FanSpeedometerNeedle(
-                        angle: scale.angle(for: effectiveRPM),
-                        radius: radius * 0.81,
-                        isRedline: effectiveRedline,
-                        isSweeping: isSweeping,
-                        hardware3D: is3DActive
-                    )
-
-                    // 8. Digital HUD Cluster (Isolated from dial geometry, smooth numeric transition)
-                    VStack(spacing: 2) {
-                        Text(effectiveRPM > 0 ? "\(effectiveRPM)" : "0")
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(effectiveRedline ? Color.red : Color.primary)
-                            .contentTransition(.numericText(value: Double(effectiveRPM)))
-
-                        HStack(spacing: 4) {
-                            SpinningFanBlade(rpm: effectiveRPM, hardware3D: is3DActive)
-                            Text("RPM")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(.secondary)
-                        }
-
-                        // Duty Cycle & Health Tag
-                        Text(effectiveRPM == 0 ? l10n.fanStopped : "\(Int(effectiveFraction * 100))%")
-                            .font(.system(size: 10, weight: .bold).monospacedDigit())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(
-                                Capsule().fill(statusColor.opacity(0.14))
-                            )
-                            .foregroundStyle(statusColor)
-                            .padding(.top, 4)
-                    }
-                    .offset(y: radius * 0.48)
-                }
-                .frame(width: side, height: side)
-                .position(x: geo.size.width / 2, y: geo.size.height / 2)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if is3DActive { performGaugeSelfCheckSweep() }
-                }
-            }
-            .frame(height: 220)
-
-            // Bottom Sub-Telemetry Bar
-            VStack(spacing: 4) {
-                HStack {
-                    Text(l10n.fanRange(fan.minRPM, fan.maxRPM))
-                        .font(.system(size: 10.5).monospacedDigit())
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-
-                    if let target = targetRPM, target > 0, fan.mode == .manual {
-                        Text("\(l10n.fanTargetSpeed): \(target) rpm")
-                            .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.orange)
-                    } else {
-                        Text("\(l10n.fanDutyCycle): \(String(format: "%.1f%%", effectiveFraction * 100))")
-                            .font(.system(size: 10.5).monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                // Mini horizontal linear progress bar
-                GeometryReader { barGeo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.primary.opacity(0.08))
-                        Capsule()
-                            .fill(LinearGradient(colors: speedGradientColors(actualRPM: effectiveRPM), startPoint: .leading, endPoint: .trailing))
-                            .frame(width: barGeo.size.width * CGFloat(effectiveFraction))
-                    }
-                }
-                .frame(height: 4)
-            }
-            .padding(.horizontal, 6)
+            fanHeaderRow
+            dialPod
+            bottomTelemetryBar
         }
         .padding(14)
         .background(
@@ -530,20 +397,156 @@ public struct FanSpeedometerDialView: View {
             sweepTask = nil
             isSweeping = false
         }
-        .onChange(of: fan.actualRPM) { _, newRPM in
+        .onValueChange(of: fan.actualRPM) { newRPM in
             animateToRPM(Double(newRPM))
         }
-        .onChange(of: targetRPM) { _, newTarget in
+        .onValueChange(of: targetRPM) { newTarget in
             if let newTarget, newTarget > 0, fan.mode == .manual, is3DActive {
                 animateToRPM(Double(newTarget))
             }
         }
-        .onChange(of: gauge3DAcceleration) { _, _ in
+        .onValueChange(of: gauge3DAcceleration) { _ in
             updateMotionState()
         }
-        .onChange(of: systemReduceMotion) { _, _ in
+        .onValueChange(of: systemReduceMotion) { _ in
             updateMotionState()
         }
+    }
+
+    private var fanHeaderRow: some View {
+        HStack(alignment: .center) {
+            Label(l10n.fanName(fan.index, of: count), systemImage: "fanblades.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.primary)
+
+            Spacer()
+
+            Text(l10n.fanMode(fan.mode))
+                .font(.system(size: 10, weight: .semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(
+                    Capsule().fill(
+                        fan.mode == .manual
+                            ? Color.orange.opacity(0.18)
+                            : (fan.mode == .system ? Color.blue.opacity(0.14) : Color.primary.opacity(0.08))
+                    )
+                )
+                .foregroundStyle(
+                    fan.mode == .manual
+                        ? Color.orange
+                        : (fan.mode == .system ? Color.blue : Color.secondary)
+                )
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var dialPod: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let radius = side / 2
+            let progress = effectiveFraction * 0.75
+
+            ZStack {
+                StaticDialFace(minRPM: fan.minRPM, maxRPM: fan.maxRPM, side: side, useMetalCache: is3DActive)
+                    .equatable()
+
+                Circle()
+                    .trim(from: 0, to: max(0.0001, progress))
+                    .stroke(
+                        LinearGradient(
+                            colors: speedGradientColors(actualRPM: effectiveRPM),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(scale.circleRotationAngle))
+                    .frame(width: radius * 1.62, height: radius * 1.62)
+                    .opacity(progress > 0.001 ? 1 : 0)
+
+                if let target = targetRPM, target > 0, fan.mode == .manual {
+                    targetMarker(targetRPM: target, radius: radius * 0.81)
+                }
+
+                FanSpeedometerNeedle(
+                    angle: scale.angle(for: effectiveRPM),
+                    radius: radius * 0.81,
+                    isRedline: effectiveRedline,
+                    isSweeping: isSweeping,
+                    hardware3D: is3DActive
+                )
+
+                dialHUD(radius: radius)
+            }
+            .frame(width: side, height: side)
+            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if is3DActive { performGaugeSelfCheckSweep() }
+            }
+        }
+        .frame(height: 220)
+    }
+
+    private func dialHUD(radius: CGFloat) -> some View {
+        VStack(spacing: 2) {
+            Text(effectiveRPM > 0 ? "\(effectiveRPM)" : "0")
+                .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(effectiveRedline ? Color.red : Color.primary)
+                .pharosNumericTextTransition(value: Double(effectiveRPM))
+
+            HStack(spacing: 4) {
+                SpinningFanBlade(rpm: effectiveRPM, hardware3D: is3DActive)
+                Text("RPM")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(effectiveRPM == 0 ? l10n.fanStopped : "\(Int(effectiveFraction * 100))%")
+                .font(.system(size: 10, weight: .bold).monospacedDigit())
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1.5)
+                .background(
+                    Capsule().fill(statusColor.opacity(0.14))
+                )
+                .foregroundStyle(statusColor)
+                .padding(.top, 4)
+        }
+        .offset(y: radius * 0.48)
+    }
+
+    private var bottomTelemetryBar: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(l10n.fanRange(fan.minRPM, fan.maxRPM))
+                    .font(.system(size: 10.5).monospacedDigit())
+                    .foregroundStyle(.secondary)
+
+                Spacer()
+
+                if let target = targetRPM, target > 0, fan.mode == .manual {
+                    Text("\(l10n.fanTargetSpeed): \(target) rpm")
+                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.orange)
+                } else {
+                    Text("\(l10n.fanDutyCycle): \(String(format: "%.1f%%", effectiveFraction * 100))")
+                        .font(.system(size: 10.5).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            GeometryReader { barGeo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.primary.opacity(0.08))
+                    Capsule()
+                        .fill(LinearGradient(colors: speedGradientColors(actualRPM: effectiveRPM), startPoint: .leading, endPoint: .trailing))
+                        .frame(width: barGeo.size.width * CGFloat(effectiveFraction))
+                }
+            }
+            .frame(height: 4)
+        }
+        .padding(.horizontal, 6)
     }
 
     private func updateMotionState() {
@@ -1035,7 +1038,7 @@ public struct ClassicFanBarCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(currentRPM > 0 ? "\(currentRPM)" : "0")
                     .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: Double(currentRPM)))
+                    .pharosNumericTextTransition(value: Double(currentRPM))
                 Text("rpm").font(.system(size: 11)).foregroundStyle(.secondary)
                 if currentRPM == 0 {
                     Text(l10n.fanStopped).font(.system(size: 10)).foregroundStyle(.tertiary)
@@ -1062,7 +1065,7 @@ public struct ClassicFanBarCard: View {
                 displayRPM = target
             }
         }
-        .onChange(of: fan.actualRPM) { _, newRPM in
+        .onValueChange(of: fan.actualRPM) { newRPM in
             let target = Double(newRPM)
             guard abs(target - displayRPM) >= 15.0 || target == 0 else { return }
             withAnimation(.spring(response: 0.50, dampingFraction: 0.84)) {

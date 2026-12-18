@@ -129,7 +129,7 @@ struct PharosMetricValue: View {
                 .font(PharosFont.metricValue)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
                 .animation(.easeInOut(duration: 0.25), value: value)
 
             if let detail {

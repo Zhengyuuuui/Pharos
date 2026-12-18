@@ -31,7 +31,7 @@ struct OnboardingPreferencesStepView: View {
                 .frame(maxWidth: .infinity)
                 .pharosHiddenScroller()
             }
-            .scrollIndicators(.never)
+            .pharosHideScrollIndicators()
             .disabled(coordinator.isCommitting)
         }
     }
@@ -106,7 +106,7 @@ struct OnboardingPreferencesStepView: View {
                 .rotationEffect(.degrees(-90))
             Text("\(limit)%")
                 .font(.system(size: 14, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText(value: Double(limit)))
+                .pharosNumericTextTransition(value: Double(limit))
         }
         .frame(width: 64, height: 64)
         .padding(.horizontal, PharosSpacing.s)

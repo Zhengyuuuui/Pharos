@@ -251,7 +251,7 @@ public enum ProcessControl {
         let deadline = Date().addingTimeInterval(timeout)
         while pids.contains(where: isAlive) {
             if Date() >= deadline { return false }
-            try? await Task.sleep(for: .seconds(interval))
+            try? await Task.sleep(nanoseconds: UInt64(max(0.01, interval) * 1_000_000_000))
         }
         return true
     }

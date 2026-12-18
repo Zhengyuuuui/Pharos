@@ -171,12 +171,12 @@ private struct DashboardViewfinderHUD: View {
                     Text(ByteFormat.short(devBytes))
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(PharosColor.textPrimary)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                     if totalBytes > 0 {
                         Text("(\(pct)%)")
                             .font(.system(size: 11).monospacedDigit())
                             .foregroundStyle(PharosColor.textTertiary)
-                            .contentTransition(.numericText())
+                            .pharosNumericTextTransition()
                     }
                 }
             }
@@ -187,7 +187,7 @@ private struct DashboardViewfinderHUD: View {
                 .font(.system(size: 11.5).monospacedDigit())
                 .foregroundStyle(PharosColor.textSecondary)
                 .lineLimit(1)
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
                 .padding(.horizontal, 4)
 
             if exposed > 0 {
@@ -206,7 +206,7 @@ private struct DashboardViewfinderHUD: View {
                         Text(l10n.telemetryExposedCount(exposed))
                             .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
                             .foregroundStyle(PharosColor.amber)
-                            .contentTransition(.numericText())
+                            .pharosNumericTextTransition()
                     }
                 }
             } else if portCount > 0 {
@@ -273,7 +273,7 @@ private struct DashboardViewfinderHUD: View {
                     Text(ThermalStyle.temp(temp))
                         .font(.system(size: 12, weight: .medium).monospacedDigit())
                         .foregroundStyle(temp >= 80 ? ThermalStyle.color(temp) : PharosColor.textPrimary)
-                        .contentTransition(.numericText())
+                        .pharosNumericTextTransition()
                 } else if let pressure {
                     Text(l10n.pressureLabel(pressure))
                         .font(.system(size: 11.5, weight: pressure == .normal ? .regular : .medium))
@@ -340,7 +340,7 @@ struct StatCard: View {
                 .foregroundStyle(tint)
             Text(value)
                 .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                .contentTransition(.numericText())
+                .pharosNumericTextTransition()
                 .animation(.easeInOut(duration: 0.25), value: value)
             if let detail {
                 Text(detail)

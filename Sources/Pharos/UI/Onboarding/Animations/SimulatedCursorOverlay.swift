@@ -105,7 +105,7 @@ final class OnboardingCursorController: ObservableObject {
     }
 
     private func pause(_ seconds: Double) async -> Bool {
-        if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
+        if seconds > 0 { await Task.sleepSeconds(seconds) }
         return !Task.isCancelled
     }
 }
@@ -134,8 +134,8 @@ struct OnboardingCursorStage<Content: View>: View {
                     ZStack(alignment: .topLeading) {
                         Color.clear
                             .onAppear { sync(centers, proxy.size) }
-                            .onChange(of: centers) { _, new in sync(new, proxy.size) }
-                            .onChange(of: proxy.size) { _, new in sync(centers, new) }
+                            .onValueChange(of: centers) { new in sync(new, proxy.size) }
+                            .onValueChange(of: proxy.size) { new in sync(centers, new) }
                         if level != .minimal {
                             SimulatedCursorView(controller: controller, level: level)
                         }
@@ -143,10 +143,10 @@ struct OnboardingCursorStage<Content: View>: View {
                     .allowsHitTesting(false)
                 }
             }
-            .onContinuousHover { phase in
+            .pharosContinuousHover { point in
                 // Ignore the hover event that fires when the page appears under a resting pointer;
                 // only real movement counts as the user taking over.
-                guard case .active(let p) = phase else { return }
+                guard let p = point else { return }
                 if let start = firstHover {
                     if hypot(p.x - start.x, p.y - start.y) > 3 { controller.cancelByUser() }
                 } else {
@@ -216,7 +216,7 @@ private struct ClickRipple: View {
             .stroke(PharosColor.accentFill.opacity(1 - progress), lineWidth: 1.5)
             .frame(width: d, height: d)
             .offset(x: -d / 2, y: -d / 2)
-            .onChange(of: tick) { _, _ in
+            .onValueChange(of: tick) { _ in
                 progress = 0
                 withAnimation(.easeOut(duration: 0.45)) { progress = 1 }
             }

@@ -13,7 +13,7 @@ cask "pharos" do
   end
 
   auto_updates true
-  depends_on macos: :sonoma
+  depends_on macos: :monterey
 
   app "Pharos.app"
   binary "#{appdir}/Pharos.app/Contents/MacOS/Pharos", target: "pharos"

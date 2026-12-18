@@ -440,13 +440,13 @@ final class ChromeStore: ObservableObject {
         stubborn.remove(instance.id)
         Task { [weak self] in
             for _ in 0..<45 {
-                try? await Task.sleep(for: .milliseconds(100))
+                await Task.sleepSeconds(0.1)
                 if !ProcessControl.isAlive(instance.pid) { break }
             }
             guard let self else { return }
             await refresh()
             self.start(config, running: [], listening: [])
-            try? await Task.sleep(for: .milliseconds(300))
+            await Task.sleepSeconds(0.3)
             await refresh()
         }
     }

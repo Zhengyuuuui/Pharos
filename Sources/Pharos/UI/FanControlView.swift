@@ -192,7 +192,7 @@ struct FanControlCard: View {
         case .fixed: fan.apply(.fixed(rpm: fan.fixedRPM))
         }
         Task {
-            try? await Task.sleep(for: .milliseconds(150))
+            await Task.sleepSeconds(0.15)
             await store.refreshThermals()
         }
     }

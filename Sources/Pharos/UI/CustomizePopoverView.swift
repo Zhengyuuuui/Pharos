@@ -1211,7 +1211,7 @@ private struct ProjectRowsSettings: View {
                         .frame(width: 38)
                         .focused($focused)
                         .onSubmit { commit() }
-                        .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+                        .onValueChange(of: focused) { isFocused in if !isFocused { commit() } }
                     Stepper("", value: Binding(get: { current }, set: { set($0) }),
                             in: PopoverLayout.minProjectRows...upper)
                         .labelsHidden()
@@ -1226,7 +1226,7 @@ private struct ProjectRowsSettings: View {
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.06)))
         .opacity(blockInUse ? 1 : 0.6)
         .onAppear { text = "\(current)" }
-        .onChange(of: current) { _, v in if !focused { text = "\(v)" } }
+        .onValueChange(of: current) { v in if !focused { text = "\(v)" } }
     }
 
     /// Fixed presets that fit, plus the current maximum ("all running").

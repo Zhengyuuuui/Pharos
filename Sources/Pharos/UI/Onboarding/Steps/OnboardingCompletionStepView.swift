@@ -80,7 +80,7 @@ private struct OnboardingCompletionBadge: View {
             .accessibilityHidden(true)
         if level == .minimal {
             icon
-        } else {
+        } else if #available(macOS 14.0, *) {
             icon
                 .keyframeAnimator(initialValue: BadgeFrame(), trigger: trigger) { content, f in
                     content.scaleEffect(f.scale).opacity(f.opacity)
@@ -96,6 +96,15 @@ private struct OnboardingCompletionBadge: View {
                     }
                 }
                 .onAppear { trigger.toggle() }
+        } else {
+            icon
+                .scaleEffect(trigger ? 1.0 : 0.72)
+                .opacity(trigger ? 1.0 : 0.0)
+                .onAppear {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
+                        trigger = true
+                    }
+                }
         }
     }
 }

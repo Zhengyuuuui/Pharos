@@ -750,8 +750,7 @@ extension PackageView {
             VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                 HStack {
                     Label(l10n.totalCliToolsCount, systemImage: "terminal.fill")
-                        .font(PharosFont.caption)
-                        .fontWeight(isSelected ? .semibold : .regular)
+                        .font(PharosFont.caption.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? activeColor : PharosColor.textSecondary)
                         .lineLimit(1)
                     Spacer()
@@ -794,8 +793,7 @@ extension PackageView {
             VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                 HStack {
                     Label(l10n.featuredSoftwareCard, systemImage: "sparkles")
-                        .font(PharosFont.caption)
-                        .fontWeight(isSelected ? .semibold : .regular)
+                        .font(PharosFont.caption.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? activeColor : PharosColor.textSecondary)
                         .lineLimit(1)
                     Spacer()
@@ -847,8 +845,7 @@ extension PackageView {
             VStack(alignment: .leading, spacing: PharosSpacing.xs) {
                 HStack {
                     Label(title, systemImage: icon)
-                        .font(PharosFont.caption)
-                        .fontWeight(isSelected ? .semibold : .regular)
+                        .font(PharosFont.caption.weight(isSelected ? .semibold : .regular))
                         .foregroundStyle(isSelected ? color : PharosColor.textSecondary)
                         .lineLimit(1)
                     Spacer()

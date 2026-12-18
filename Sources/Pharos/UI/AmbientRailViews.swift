@@ -107,7 +107,7 @@ struct PortsOverviewInspectorView: View {
         .onAppear {
             lanIP = LocalNetwork.activeLANIPv4()
         }
-        .onChange(of: store.lastScan) { _, _ in
+        .onValueChange(of: store.lastScan) { _ in
             if lanIP == nil { lanIP = LocalNetwork.activeLANIPv4() }
         }
     }
