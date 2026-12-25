@@ -76,12 +76,14 @@ final class FanDaemon: @unchecked Sendable {
     private var clamshellState = ClamshellPolicy.State()
     private var holding = false
     private var lastLockedFanCount: Int?
-    private let modeTemplate: String
+    private let modeTemplate: String?
+    private let hasForceMask: Bool
     private let hasUnlock: Bool
 
     init(smc: SMCClient) {
         self.smc = smc
-        modeTemplate = smc.exists("F0md") ? "F%dmd" : "F%dMd"
+        modeTemplate = smc.exists("F0md") ? "F%dmd" : (smc.exists("F0Md") ? "F%dMd" : nil)
+        hasForceMask = modeTemplate == nil && smc.exists("FS! ")
         hasUnlock = smc.exists("Ftst")
     }
 
@@ -359,12 +361,19 @@ final class FanDaemon: @unchecked Sendable {
         case .hold(let targets):
             // Single non-blocking SMC attempt per tick (no multi-second lock hold!).
             if hasUnlock { _ = smc.write("Ftst", [1]) }
+            if hasForceMask {
+                let activeCount = min(targets.count, thermals.fans.count)
+                let mask = UInt16((1 << min(activeCount, 16)) - 1)
+                if thermals.fans.prefix(activeCount).contains(where: { $0.mode != .manual }) {
+                    _ = smc.write("FS! ", [UInt8(mask >> 8), UInt8(mask & 0xFF)])
+                }
+            }
             for (i, rpm) in targets.enumerated() where i < thermals.fans.count {
-                if thermals.fans[i].mode != .manual {
+                if let modeTemplate, thermals.fans[i].mode != .manual {
                     _ = smc.write(String(format: modeTemplate, i), [1])
                 }
                 if thermals.fans[i].targetRPM != rpm {
-                    _ = smc.write("F\(i)Tg", SMCCodec.bytes(Float(rpm)))
+                    _ = smc.writeFloat("F\(i)Tg", Float(rpm))
                 }
             }
 
@@ -464,7 +473,11 @@ final class FanDaemon: @unchecked Sendable {
     }
 
     private func releaseLocked(fans: Int) {
-        for i in 0..<fans { _ = smc.write(String(format: modeTemplate, i), [0]) }
+        if let modeTemplate {
+            for i in 0..<fans { _ = smc.write(String(format: modeTemplate, i), [0]) }
+        } else if hasForceMask {
+            _ = smc.write("FS! ", [0, 0])
+        }
         if hasUnlock { _ = smc.write("Ftst", [0]) }
         holding = false
         lastLockedFanCount = nil

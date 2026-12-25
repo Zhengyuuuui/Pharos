@@ -85,6 +85,9 @@ struct ThermalView: View {
     @EnvironmentObject var store: ProjectStore
     @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var l10n = L10n.shared
+    @State private var hardwareProfile = ThermalHardwareProfile.readFast()
+    @State private var hasLoadedFullHardware = false
+    @State private var loadingHardwareSpecs = false
 
     private var statusLevel: PharosStatusIndicator.Level {
         switch store.thermalState {
@@ -122,18 +125,26 @@ struct ThermalView: View {
                     ClamshellGuardCard()
                 }
 
-                PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: PharosSpacing.m), count: 4),
-                        spacing: PharosSpacing.m
-                    ) {
-                        ForEach(SensorGroup.allCases, id: \.self) { g in
-                            if let c = t.groups[g] {
-                                TempTile(group: g, celsius: c)
+                if !t.groups.isEmpty || powerSummary.systemWatts != nil {
+                    PharosSection(title: l10n.temperaturesTitle, systemImage: "thermometer.medium") {
+                        LazyVGrid(
+                            columns: Array(repeating: GridItem(.flexible(), spacing: PharosSpacing.m), count: 4),
+                            spacing: PharosSpacing.m
+                        ) {
+                            ForEach(SensorGroup.allCases, id: \.self) { g in
+                                if let c = t.groups[g] {
+                                    TempTile(
+                                        group: g,
+                                        celsius: c,
+                                        hardware: hardwareProfile,
+                                        isLoadingHardware: loadingHardwareSpecs,
+                                        thermals: t
+                                    )
+                                }
                             }
-                        }
-                        if powerSummary.systemWatts != nil {
-                            SystemPowerTile(summary: powerSummary)
+                            if powerSummary.systemWatts != nil {
+                                SystemPowerTile(summary: powerSummary)
+                            }
                         }
                     }
                 }
@@ -172,6 +183,17 @@ struct ThermalView: View {
         }
         .onDisappear {
             FanStore.shared.viewDisappeared()
+        }
+        .task {
+            if !hasLoadedFullHardware && !loadingHardwareSpecs {
+                loadingHardwareSpecs = true
+                let loaded = await Task.detached(priority: .utility) {
+                    ThermalHardwareProfile.readFull()
+                }.value
+                hardwareProfile = loaded
+                hasLoadedFullHardware = true
+                loadingHardwareSpecs = false
+            }
         }
         .task {
             var tick = 0
@@ -229,17 +251,46 @@ private struct SensorGridTile: View {
 }
 
 private struct TempTile: View {
+    @EnvironmentObject var store: ProjectStore
+    @ObservedObject private var battery = BatteryStore.shared
     @ObservedObject private var l10n = L10n.shared
     let group: SensorGroup
     let celsius: Double
+    let hardware: ThermalHardwareProfile
+    let isLoadingHardware: Bool
+    let thermals: ThermalSnapshot
+
+    @State private var showingDetail = false
+    @State private var hovering = false
 
     var body: some View {
-        SensorGridTile(
-            title: l10n.sensorGroup(group),
-            value: ThermalStyle.temp(celsius),
-            valueColor: ThermalStyle.color(celsius),
-            subtitle: l10n.tempTileStatus(celsius)
-        )
+        Button {
+            showingDetail.toggle()
+        } label: {
+            SensorGridTile(
+                title: l10n.sensorGroup(group),
+                value: ThermalStyle.temp(celsius),
+                valueColor: ThermalStyle.color(celsius),
+                subtitle: l10n.tempTileStatus(celsius),
+                hovering: hovering
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(l10n.sensorTapHint)
+        .popover(isPresented: $showingDetail, arrowEdge: .bottom) {
+            SensorHardwareDetailPopover(
+                group: group,
+                celsius: celsius,
+                hardware: hardware,
+                isLoadingFullProfile: isLoadingHardware,
+                thermals: thermals,
+                battery: battery.reading,
+                systemMemory: store.system,
+                startupVolume: store.volumes.first(where: { $0.kind == .startup }),
+                thermalState: store.thermalState
+            )
+        }
     }
 }
 
@@ -313,7 +364,7 @@ private struct SystemPowerTile: View {
             Divider()
 
             VStack(alignment: .leading, spacing: PharosSpacing.s) {
-                detailRow(
+                SensorDetailRow(
                     label: l10n.systemPowerCurrentTitle,
                     value: "\(whStr) W",
                     note: [summary.sourceKind.map { l10n.systemPowerSourceName($0) }, mwhPerMin.map { l10n.systemPowerPerMinute($0) }]
@@ -324,7 +375,7 @@ private struct SystemPowerTile: View {
 
                 if summary.hasBattery {
                     let batImpact = batteryImpactDetail
-                    detailRow(
+                    SensorDetailRow(
                         label: l10n.batteryConsumptionTitle,
                         value: batImpact.value,
                         note: batImpact.note,
@@ -332,14 +383,14 @@ private struct SystemPowerTile: View {
                     )
 
                     let equiv = equivalentDetail
-                    detailRow(
+                    SensorDetailRow(
                         label: l10n.equivalentConsumptionTitle,
                         value: equiv.value,
                         note: equiv.note,
                         tint: PharosColor.textPrimary
                     )
                 } else {
-                    detailRow(
+                    SensorDetailRow(
                         label: l10n.powerFlowBadge(summary.powerFlow, hasBattery: false),
                         value: "\(whStr) Wh/h",
                         note: l10n.desktopEnergyRateDetail,
@@ -360,25 +411,6 @@ private struct SystemPowerTile: View {
         }
         .padding(PharosSpacing.l)
         .frame(width: 300)
-    }
-
-    private func detailRow(label: String, value: String, note: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                Text(label)
-                    .font(PharosFont.caption)
-                    .foregroundStyle(PharosColor.textSecondary)
-                Spacer()
-                Text(value)
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(tint)
-            }
-            if !note.isEmpty {
-                Text(note)
-                    .font(PharosFont.captionDigits)
-                    .foregroundStyle(PharosColor.textTertiary)
-            }
-        }
     }
 
     private var batteryImpactDetail: (value: String, note: String) {

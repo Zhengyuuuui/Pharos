@@ -1,4 +1,5 @@
 import Foundation
+import IOKit
 
 /// One fan as the SMC reports it.
 public struct FanReading: Identifiable, Hashable, Sendable, Codable {
@@ -49,16 +50,18 @@ public struct FanReading: Identifiable, Hashable, Sendable, Codable {
 public enum SensorGroup: String, CaseIterable, Sendable, Codable {
     case cpu, gpu, memory, ssd, battery, power, ambient
 
-    /// Prefixes observed across M1–M5 (ThermalForge, Asahi Linux docs, and this
-    /// machine's own key list). Case matters: `Tp` is CPU, `TP` is power.
+    /// Prefixes observed across Intel, Hackintosh (VirtualSMC/SMCRadeonGPU), & Apple Silicon (M1–M5).
+    /// Case matters: `Tp` is Apple Silicon CPU, `TP` is power; `Tm`/`TM` are memory.
+    /// Intel integrated graphics (`TCGC`/`TCGc`/`TC0G`) must precede `TC` (CPU).
     static let prefixes: [(String, SensorGroup)] = [
+        ("TCGC", .gpu), ("TCGc", .gpu), ("TC0G", .gpu),
         ("TC", .cpu), ("Tp", .cpu), ("Te", .cpu),
         ("TG", .gpu), ("Tg", .gpu),
-        ("Tm", .memory), ("TRD", .memory), ("TMVR", .memory),
-        ("TH0", .ssd),
+        ("Tm", .memory), ("TM", .memory), ("TRD", .memory), ("TMVR", .memory),
+        ("TH", .ssd),
         ("TB", .battery),
-        ("TPD", .power),
-        ("TA", .ambient), ("TaL", .ambient), ("TaR", .ambient), ("TS0P", .ambient),
+        ("TP", .power),
+        ("TA", .ambient), ("TaL", .ambient), ("TaR", .ambient), ("TS", .ambient), ("Ts", .ambient),
     ]
 
     public static func group(for key: String) -> SensorGroup? {
@@ -69,6 +72,33 @@ public enum SensorGroup: String, CaseIterable, Sendable, Codable {
     public var isSafetyCritical: Bool { self == .cpu || self == .gpu }
 }
 
+public struct GPUTelemetry: Hashable, Sendable, Codable {
+    public enum Source: String, Sendable, Codable {
+        case smc
+        case ioAccelerator
+    }
+
+    public let source: Source
+    public let temperatureCelsius: Double?
+    public let coreClockMHz: Int?
+    public let memoryClockMHz: Int?
+    public let utilizationPercent: Int?
+
+    public init(
+        source: Source = .ioAccelerator,
+        temperatureCelsius: Double? = nil,
+        coreClockMHz: Int? = nil,
+        memoryClockMHz: Int? = nil,
+        utilizationPercent: Int? = nil
+    ) {
+        self.source = source
+        self.temperatureCelsius = temperatureCelsius
+        self.coreClockMHz = coreClockMHz
+        self.memoryClockMHz = memoryClockMHz
+        self.utilizationPercent = utilizationPercent
+    }
+}
+
 public struct ThermalSnapshot: Hashable, Sendable, Codable {
     public let fans: [FanReading]
     /// Hottest sensor per group, °C.
@@ -77,12 +107,21 @@ public struct ThermalSnapshot: Hashable, Sendable, Codable {
     public let unlockEngaged: Bool
     /// Instantaneous whole-machine power draw in Watts (`PSTR` on Apple Silicon).
     public let systemPowerWatts: Double?
+    /// Optional GPU live telemetry (SMC or IOKit `IOAccelerator` fallback for Hackintosh/dGPU).
+    public let gpuTelemetry: GPUTelemetry?
 
-    public init(fans: [FanReading], groups: [SensorGroup: Double], unlockEngaged: Bool = false, systemPowerWatts: Double? = nil) {
+    public init(
+        fans: [FanReading],
+        groups: [SensorGroup: Double],
+        unlockEngaged: Bool = false,
+        systemPowerWatts: Double? = nil,
+        gpuTelemetry: GPUTelemetry? = nil
+    ) {
         self.fans = fans
         self.groups = groups
         self.unlockEngaged = unlockEngaged
         self.systemPowerWatts = systemPowerWatts
+        self.gpuTelemetry = gpuTelemetry
     }
 
     /// Filters implausible/sentinel SMC power readings and rounds to 0.1 W.
@@ -110,29 +149,206 @@ public struct ThermalSnapshot: Hashable, Sendable, Codable {
     }
 }
 
+/// Abstraction over SMC key reads for deterministic cross-architecture unit testing.
+public protocol SMCReaderProtocol {
+    func read(_ key: String) -> SMCClient.Value?
+    func exists(_ key: String) -> Bool
+    func keyCount() -> Int
+    func key(at index: Int) -> String?
+    func readFloat(_ key: String) -> Float?
+    func readUInt8(_ key: String) -> UInt8?
+    func readInt(_ key: String) -> Int?
+}
+
+extension SMCClient: SMCReaderProtocol {}
+
 /// Read-only access to fans and temperatures. Safe for any user.
 public enum Thermals {
     /// Discovered once per process: enumerating all ~2300 keys takes ~300 ms,
     /// re-reading the temperature subset afterwards ~50 ms.
     private static let cache = KeyCache()
 
+    /// Curated fallback list when `#KEY` / `keyAtIndex` enumeration is blocked or returns 0 keys.
+    public static let knownTemperatureKeys: [String] = [
+        // Intel CPU
+        "TC0P", "TC0D", "TC0E", "TC0F", "TC0H", "TC0C", "TC1C", "TC2C", "TC3C", "TCXC", "TCXc",
+        // Apple Silicon CPU
+        "Tp01", "Tp05", "Tp09", "Tp0D", "Tp0H", "Tp0L", "Tp0P", "Tp0T", "Te05", "Te0S", "TCMz", "TCMS",
+        // Intel iGPU & Discrete GPU / Hackintosh SMCRadeonGPU
+        "TCGC", "TCGc", "TC0G", "TG0D", "TG0P", "TG0H", "TG0E", "TG0F", "TG0T", "TG1D", "TGDD", "Tg05", "Tg0D", "Tg0L", "Tg0T",
+        // Memory
+        "TM0P", "TM0S", "TM1P", "Tm0P", "TRDX", "TMVR",
+        // SSD / Drive
+        "TH0P", "TH0a", "TH0b", "TH0x", "TH1P", "THSP",
+        // Battery
+        "TB0T", "TB1T", "TB2T",
+        // Power / VRM
+        "TP0P", "TPCD", "TPD0", "TP0D",
+        // Ambient / Palm Rest
+        "TA0P", "TA0V", "TA1P", "Ts0P", "Ts1P", "TS0P", "TaLP", "TaRP",
+    ]
+
     public static func read(using smc: SMCClient? = SMCClient()) -> ThermalSnapshot? {
-        guard let smc, let count = smc.readUInt8("FNum") else { return nil }
-        let modeTemplate = smc.exists("F0md") ? "F%dmd" : "F%dMd"
-        let fans = (0..<Int(count)).map { i -> FanReading in
-            func rpm(_ suffix: String) -> Int { Int(smc.readFloat("F\(i)\(suffix)") ?? 0) }
-            return FanReading(index: i, actualRPM: rpm("Ac"), targetRPM: rpm("Tg"),
-                              minRPM: rpm("Mn"), maxRPM: rpm("Mx"),
-                              mode: FanReading.mode(smc.readUInt8(String(format: modeTemplate, i))))
+        let accelTelemetry = readIOAcceleratorTelemetry()
+        guard let smc else {
+            guard let gpuTemp = accelTelemetry?.temperatureCelsius else { return nil }
+            return ThermalSnapshot(fans: [], groups: [.gpu: gpuTemp], gpuTelemetry: accelTelemetry)
         }
+        return readSnapshot(
+            from: smc,
+            cachedKeysProvider: { cache.temperatureKeys(smc) },
+            ioAcceleratorTelemetry: accelTelemetry
+        )
+    }
+
+    public static func readSnapshot(
+        from smc: any SMCReaderProtocol,
+        cachedKeysProvider: (() -> [String])? = nil,
+        ioAcceleratorTelemetry: GPUTelemetry? = nil
+    ) -> ThermalSnapshot? {
+        let reportedFanCount = smc.readInt("FNum")
+        let fanCount: Int
+        if let reported = reportedFanCount {
+            fanCount = max(0, min(reported, 16))
+        } else {
+            // Fanless Macs or controllers omitting `FNum`: probe `F0Ac`..`F3Ac` if present.
+            var probed = 0
+            while probed < 4, smc.exists("F\(probed)Ac") {
+                probed += 1
+            }
+            fanCount = probed
+        }
+
+        let modeTemplate: String? = smc.exists("F0md") ? "F%dmd" : (smc.exists("F0Md") ? "F%dMd" : nil)
+        let forceMask: Int? = modeTemplate == nil ? smc.readInt("FS! ") : nil
+
+        let fans = (0..<fanCount).map { i -> FanReading in
+            func rpm(_ suffix: String) -> Int {
+                guard let f = smc.readFloat("F\(i)\(suffix)"),
+                      f.isFinite, f >= 0, f < 100_000 else { return 0 }
+                return Int(f.rounded())
+            }
+            let mode: FanReading.Mode
+            if let modeTemplate {
+                mode = FanReading.mode(smc.readUInt8(String(format: modeTemplate, i)))
+            } else if let forceMask {
+                mode = (forceMask & (1 << i)) != 0 ? .manual : .system
+            } else {
+                mode = .unknown
+            }
+            return FanReading(
+                index: i,
+                actualRPM: rpm("Ac"),
+                targetRPM: rpm("Tg"),
+                minRPM: rpm("Mn"),
+                maxRPM: rpm("Mx"),
+                mode: mode
+            )
+        }
+
+        let tempKeys = cachedKeysProvider?() ?? discoverTemperatureKeys(smc)
         var raw: [String: Float] = [:]
-        for key in cache.temperatureKeys(smc) {
+        for key in tempKeys {
             if let v = smc.read(key), let f = SMCCodec.float(v) { raw[key] = f }
         }
-        let powerWatts = ThermalSnapshot.sanitizePowerWatts(smc.readFloat("PSTR"))
-        return ThermalSnapshot(fans: fans, groups: ThermalSnapshot.groupTemperatures(raw),
-                               unlockEngaged: (smc.readUInt8("Ftst") ?? 0) != 0,
-                               systemPowerWatts: powerWatts)
+        var groups = ThermalSnapshot.groupTemperatures(raw)
+        let smcHadGPU = groups[.gpu] != nil
+        if !smcHadGPU, let gpuTemp = ioAcceleratorTelemetry?.temperatureCelsius, gpuTemp > 5, gpuTemp < 130 {
+            groups[.gpu] = (gpuTemp * 10).rounded() / 10
+        }
+        let resolvedGPUTelemetry: GPUTelemetry? = {
+            if let accel = ioAcceleratorTelemetry {
+                return GPUTelemetry(
+                    source: smcHadGPU ? .smc : .ioAccelerator,
+                    temperatureCelsius: groups[.gpu] ?? accel.temperatureCelsius,
+                    coreClockMHz: accel.coreClockMHz,
+                    memoryClockMHz: accel.memoryClockMHz,
+                    utilizationPercent: accel.utilizationPercent
+                )
+            }
+            if let smcGPU = groups[.gpu] {
+                return GPUTelemetry(source: .smc, temperatureCelsius: smcGPU)
+            }
+            return nil
+        }()
+        let powerWatts = ThermalSnapshot.sanitizePowerWatts(smc.readFloat("PSTR") ?? smc.readFloat("PDTR"))
+
+        if reportedFanCount == nil && fans.isEmpty && groups.isEmpty && powerWatts == nil {
+            return nil
+        }
+
+        return ThermalSnapshot(
+            fans: fans,
+            groups: groups,
+            unlockEngaged: (smc.readUInt8("Ftst") ?? 0) != 0 || ((forceMask ?? 0) != 0),
+            systemPowerWatts: powerWatts,
+            gpuTelemetry: resolvedGPUTelemetry
+        )
+    }
+
+    /// Reads live GPU temperature and clocks from IOKit `IOAccelerator` `PerformanceStatistics`.
+    /// Covers AMD Radeon / Intel dGPUs and Hackintoshes that do not inject SMC `TG*` keys.
+    public static func readIOAcceleratorTelemetry() -> GPUTelemetry? {
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iter) == kIOReturnSuccess else {
+            return nil
+        }
+        defer { IOObjectRelease(iter) }
+
+        var bestTemp: Double?
+        var coreClock: Int?
+        var memClock: Int?
+        var utilization: Int?
+
+        var service = IOIteratorNext(iter)
+        while service != 0 {
+            defer {
+                IOObjectRelease(service)
+                service = IOIteratorNext(iter)
+            }
+            guard let cfProps = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0),
+                  let stats = cfProps.takeRetainedValue() as? [String: Any]
+            else { continue }
+
+            if let tempNum = stats["Temperature(C)"] as? NSNumber {
+                let t = tempNum.doubleValue
+                if t.isFinite, t > 5, t < 130 {
+                    bestTemp = max(bestTemp ?? 0, (t * 10).rounded() / 10)
+                }
+            }
+            if let clk = (stats["Core Clock(MHz)"] as? NSNumber)?.intValue, clk > 0 {
+                coreClock = max(coreClock ?? 0, clk)
+            }
+            if let mclk = (stats["Memory Clock(MHz)"] as? NSNumber)?.intValue, mclk > 0 {
+                memClock = max(memClock ?? 0, mclk)
+            }
+            if let util = (stats["Device Utilization %"] as? NSNumber)?.intValue, (0...100).contains(util) {
+                utilization = max(utilization ?? 0, util)
+            }
+        }
+
+        if bestTemp == nil && coreClock == nil && memClock == nil && utilization == nil {
+            return nil
+        }
+        return GPUTelemetry(
+            source: .ioAccelerator,
+            temperatureCelsius: bestTemp,
+            coreClockMHz: coreClock,
+            memoryClockMHz: memClock,
+            utilizationPercent: utilization
+        )
+    }
+
+    static func discoverTemperatureKeys(_ smc: any SMCReaderProtocol) -> [String] {
+        let count = smc.keyCount()
+        if count > 0 {
+            let enumerated = (0..<count).compactMap { smc.key(at: $0) }
+                .filter { SensorGroup.group(for: $0) != nil }
+            if !enumerated.isEmpty {
+                return enumerated
+            }
+        }
+        return knownTemperatureKeys.filter { smc.exists($0) }
     }
 
     private final class KeyCache: @unchecked Sendable {
@@ -143,9 +359,10 @@ public enum Thermals {
             lock.lock()
             defer { lock.unlock() }
             if let keys { return keys }
-            let found = (0..<smc.keyCount()).compactMap { smc.key(at: $0) }
-                .filter { SensorGroup.group(for: $0) != nil }
-            keys = found
+            let found = Thermals.discoverTemperatureKeys(smc)
+            if !found.isEmpty {
+                keys = found
+            }
             return found
         }
     }

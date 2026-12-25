@@ -537,6 +537,50 @@ public enum MacStatusReader {
 
     // MARK: - Pure Parsers (Unit-Testable)
 
+    public struct MacGPUSummary: Equatable, Codable, Sendable {
+        public var name: String
+        public var cores: Int?
+        public var vram: String?
+        public var metalVersion: String?
+        public var vendor: String?
+        public var isBuiltIn: Bool
+
+        public init(
+            name: String,
+            cores: Int? = nil,
+            vram: String? = nil,
+            metalVersion: String? = nil,
+            vendor: String? = nil,
+            isBuiltIn: Bool = true
+        ) {
+            self.name = name
+            self.cores = cores
+            self.vram = vram
+            self.metalVersion = metalVersion
+            self.vendor = vendor
+            self.isBuiltIn = isBuiltIn
+        }
+    }
+
+    public struct MacMemoryHardwareDetail: Equatable, Codable, Sendable {
+        public var dimmType: String?
+        public var speed: String?
+        public var manufacturer: String?
+        public var slotSummary: String?
+
+        public init(
+            dimmType: String? = nil,
+            speed: String? = nil,
+            manufacturer: String? = nil,
+            slotSummary: String? = nil
+        ) {
+            self.dimmType = dimmType
+            self.speed = speed
+            self.manufacturer = manufacturer
+            self.slotSummary = slotSummary
+        }
+    }
+
     public struct ParsedProfilerResult: Equatable, Sendable {
         public var machineName: String?
         public var machineModel: String?
@@ -547,6 +591,8 @@ public enum MacStatusReader {
         public var gpuName: String?
         public var gpuCores: Int?
         public var metalVersion: String?
+        public var gpus: [MacGPUSummary]
+        public var memoryDetail: MacMemoryHardwareDetail?
         public var displays: [MacDisplaySummary]
         public var nvmePrimary: (model: String?, sizeBytes: UInt64?, smartStatus: String?, isInternal: Bool)?
         public var networks: [ParsedProfilerNetwork]
@@ -563,6 +609,8 @@ public enum MacStatusReader {
                 && lhs.gpuName == rhs.gpuName
                 && lhs.gpuCores == rhs.gpuCores
                 && lhs.metalVersion == rhs.metalVersion
+                && lhs.gpus == rhs.gpus
+                && lhs.memoryDetail == rhs.memoryDetail
                 && lhs.displays == rhs.displays
                 && lhs.nvmePrimary?.model == rhs.nvmePrimary?.model
                 && lhs.nvmePrimary?.sizeBytes == rhs.nvmePrimary?.sizeBytes
@@ -584,7 +632,7 @@ public enum MacStatusReader {
             return nil
         }
 
-        var result = ParsedProfilerResult(displays: [], networks: [])
+        var result = ParsedProfilerResult(gpus: [], displays: [], networks: [])
 
         if let hwList = root["SPHardwareDataType"] as? [[String: Any]], let hw = hwList.first {
             result.machineName = hw["machine_name"] as? String
@@ -604,19 +652,33 @@ public enum MacStatusReader {
         }
 
         if let gpuList = root["SPDisplaysDataType"] as? [[String: Any]] {
-            // Prefer built-in / primary GPU with core count.
+            // Prefer built-in / primary GPU with core count, while recording all adapters (iGPU + dGPU / Hackintosh).
             for gpu in gpuList {
-                if result.gpuName == nil {
-                    result.gpuName = (gpu["sppci_model"] as? String) ?? (gpu["_name"] as? String)
+                let modelName = (gpu["sppci_model"] as? String) ?? (gpu["_name"] as? String)
+                let cores: Int? = {
+                    if let coresStr = gpu["sppci_cores"] as? String, let c = Int(coresStr) { return c }
+                    if let coresNum = gpu["sppci_cores"] as? Int { return coresNum }
+                    return nil
+                }()
+                let metal = (gpu["spdisplays_mtlgpufamilysupport"] as? String).map(parseMetalSupport)
+                let vram = (gpu["spdisplays_vram"] as? String) ?? (gpu["spdisplays_vram_shared"] as? String)
+                let rawVendor = gpu["spdisplays_vendor"] as? String
+                let vendor = cleanGPUVendor(rawVendor)
+                let isBuiltIn = (gpu["sppci_bus"] as? String) == "spdisplays_builtin"
+
+                if let modelName, !modelName.isEmpty {
+                    result.gpus.append(MacGPUSummary(
+                        name: modelName,
+                        cores: cores,
+                        vram: vram,
+                        metalVersion: metal,
+                        vendor: vendor,
+                        isBuiltIn: isBuiltIn
+                    ))
                 }
-                if result.gpuCores == nil, let coresStr = gpu["sppci_cores"] as? String, let cores = Int(coresStr) {
-                    result.gpuCores = cores
-                } else if result.gpuCores == nil, let coresNum = gpu["sppci_cores"] as? Int {
-                    result.gpuCores = coresNum
-                }
-                if result.metalVersion == nil, let metalRaw = gpu["spdisplays_mtlgpufamilysupport"] as? String {
-                    result.metalVersion = parseMetalSupport(metalRaw)
-                }
+                if result.gpuName == nil { result.gpuName = modelName }
+                if result.gpuCores == nil { result.gpuCores = cores }
+                if result.metalVersion == nil { result.metalVersion = metal }
                 if let ndrvs = gpu["spdisplays_ndrvs"] as? [[String: Any]] {
                     for d in ndrvs {
                         let online = (d["spdisplays_online"] as? String) != "spdisplays_no"
@@ -673,6 +735,35 @@ public enum MacStatusReader {
                     hardwareType: hwType,
                     ipv6AutoConfigured: ipv6Auto
                 ))
+            }
+        }
+
+        if let memList = root["SPMemoryDataType"] as? [[String: Any]], let memRoot = memList.first {
+            if let items = memRoot["_items"] as? [[String: Any]], !items.isEmpty {
+                let populated = items.filter { ($0["dimm_size"] as? String)?.lowercased() != "empty" }
+                let sample = populated.first ?? items.first
+                let dimmType = sample?["dimm_type"] as? String
+                let speed = sample?["dimm_speed"] as? String
+                let manufacturer = sample?["dimm_manufacturer"] as? String
+                let sizes = populated.compactMap { $0["dimm_size"] as? String }
+                let slotSummary: String? = sizes.isEmpty ? nil : "\(sizes.count)/\(items.count) (\(sizes.joined(separator: " + ")))"
+                result.memoryDetail = MacMemoryHardwareDetail(
+                    dimmType: dimmType,
+                    speed: speed,
+                    manufacturer: manufacturer,
+                    slotSummary: slotSummary
+                )
+            } else {
+                let dimmType = memRoot["dimm_type"] as? String
+                let manufacturer = memRoot["dimm_manufacturer"] as? String
+                if dimmType != nil || manufacturer != nil {
+                    result.memoryDetail = MacMemoryHardwareDetail(
+                        dimmType: dimmType,
+                        speed: nil,
+                        manufacturer: manufacturer,
+                        slotSummary: nil
+                    )
+                }
             }
         }
 
@@ -918,7 +1009,7 @@ public enum MacStatusReader {
     }
 
     /// Reads 512-byte NVMe SMART log from Apple IOKit `NVMeSMARTLib.plugin` without root.
-    private static func readNVMeSMART() -> MacNVMeSMART? {
+    public static func readNVMeSMART() -> MacNVMeSMART? {
         let typeUUID = CFUUIDGetConstantUUIDWithBytes(
             nil,
             0xAA, 0x0F, 0xA6, 0xF9, 0xC2, 0xD6, 0x45, 0x7F,
@@ -1122,7 +1213,15 @@ public enum MacStatusReader {
         return nil
     }
 
-    private static func sysctlString(_ name: String) -> String? {
+    private static func cleanGPUVendor(_ raw: String?) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("sppci_vendor_") {
+            return String(raw.dropFirst("sppci_vendor_".count))
+        }
+        return raw
+    }
+
+    public static func sysctlString(_ name: String) -> String? {
         var size: size_t = 0
         guard sysctlbyname(name, nil, &size, nil, 0) == 0, size > 0 else { return nil }
         var buf = [CChar](repeating: 0, count: Int(size))
@@ -1130,14 +1229,14 @@ public enum MacStatusReader {
         return String(cString: buf)
     }
 
-    private static func sysctlInt(_ name: String) -> Int? {
+    public static func sysctlInt(_ name: String) -> Int? {
         var value: Int32 = 0
         var size = MemoryLayout<Int32>.size
         guard sysctlbyname(name, &value, &size, nil, 0) == 0 else { return nil }
         return Int(value)
     }
 
-    private static func runReadOnlyCommand(
+    static func runReadOnlyCommand(
         executable: String,
         arguments: [String],
         timeout: TimeInterval

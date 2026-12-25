@@ -1226,6 +1226,77 @@ final class L10n: ObservableObject {
         if celsius >= 70 { return en ? "Warm" : "温和偏热" }
         return en ? "Normal" : "温度正常"
     }
+    var sensorTapHint: String {
+        en ? "Click for hardware specs and live telemetry" : "点击查看对应硬件配置与实时参数"
+    }
+    var loadingHardwareSpecs: String {
+        en ? "Loading hardware details…" : "正在读取硬件配置…"
+    }
+    var sensorHardwareChip: String { en ? "Processor" : "处理器型号" }
+    var sensorCpuCores: String { en ? "Core Configuration" : "核心规格" }
+    var sensorArchitecture: String { en ? "Platform & SMC" : "平台与控制器" }
+    var sensorGpuModel: String { en ? "Graphics" : "显卡型号" }
+    var sensorGpuTelemetry: String { en ? "Live GPU Telemetry" : "显卡实时遥测" }
+    var sensorGpuSourceSMC: String {
+        en ? "Temperature read via AppleSMC / VirtualSMC" : "温度来自 AppleSMC / VirtualSMC"
+    }
+    var sensorGpuSourceIOAccelerator: String {
+        en ? "Temperature read via IOKit IOAccelerator (PerformanceStatistics)" : "温度来自 IOKit IOAccelerator（PerformanceStatistics）"
+    }
+    var sensorMemoryCapacity: String { en ? "Memory Spec" : "内存规格" }
+    var sensorMemoryUsage: String { en ? "Live Allocation" : "当前占用" }
+    var sensorStorageDrive: String { en ? "Storage Drive" : "主存储设备" }
+    var sensorStorageSmart: String { en ? "NVMe SMART Health" : "硬盘健康度 (SMART)" }
+    var sensorBatteryStatus: String { en ? "Battery Health" : "电池健康与循环" }
+    var sensorPowerRail: String { en ? "Power Delivery" : "供电与功率" }
+    var sensorMachinePlatform: String { en ? "Device & System" : "机型与系统" }
+    var sensorFansSummary: String { en ? "Cooling Fans" : "散热风扇" }
+    func sensorCoreSummary(total: Int, performance: Int?, efficiency: Int?, logical: Int) -> String {
+        if let p = performance, let e = efficiency, p + e > 0 {
+            return en ? "\(total) cores (\(p)P + \(e)E)" : "\(total) 核（\(p) 性能核 + \(e) 能效核）"
+        }
+        if logical > total {
+            return en ? "\(total) cores / \(logical) threads" : "\(total) 核 \(logical) 线程"
+        }
+        return en ? "\(total) cores" : "\(total) 核"
+    }
+    func sensorPlatformLabel(arch: String, smc: ThermalHardwareProfile.SMCEnvironment) -> String {
+        let archText = arch == "arm64" ? "Apple Silicon (arm64)" : (arch == "x86_64" ? "Intel / x86_64" : arch)
+        switch smc {
+        case .appleSMC: return "\(archText) · AppleSMC"
+        case .virtualSMC: return en ? "\(archText) · Hackintosh (VirtualSMC)" : "\(archText) · 黑苹果 (VirtualSMC)"
+        case .fakeSMC: return en ? "\(archText) · Hackintosh (FakeSMC)" : "\(archText) · 黑苹果 (FakeSMC)"
+        case .unavailable: return archText
+        }
+    }
+    func sensorGpuCores(_ count: Int) -> String {
+        en ? "\(count)-core GPU" : "\(count) 核 GPU"
+    }
+    func sensorGpuClockNote(coreMHz: Int?, memMHz: Int?, utilPct: Int?) -> String {
+        var parts: [String] = []
+        if let utilPct { parts.append(en ? "Load \(utilPct)%" : "负载 \(utilPct)%") }
+        if let coreMHz { parts.append(en ? "Core \(coreMHz) MHz" : "核心 \(coreMHz) MHz") }
+        if let memMHz { parts.append(en ? "VRAM \(memMHz) MHz" : "显存 \(memMHz) MHz") }
+        return parts.joined(separator: " · ")
+    }
+    func sensorMemoryUsageLine(used: String, available: String, swap: String) -> String {
+        en ? "Used \(used) · Avail \(available) · Swap \(swap)" : "已用 \(used) · 可用 \(available) · 交换 \(swap)"
+    }
+    func sensorSmartDetail(healthPct: Int, hours: UInt64, read: String, written: String) -> String {
+        en ? "Health \(healthPct)% · \(hours)h on · R \(read) / W \(written)"
+           : "寿命 \(healthPct)% · 通电 \(hours)h · 读 \(read) / 写 \(written)"
+    }
+    func sensorFanSummaryText(_ fans: [FanReading]) -> String {
+        guard !fans.isEmpty else { return fanNoFansInstalled }
+        return fans.map { "#\($0.index): \($0.actualRPM) rpm" }.joined(separator: " · ")
+    }
+    func sensorPopoverCaption(_ group: SensorGroup, temp: String) -> String {
+        en ? "\(sensorGroup(group)) hottest sensor: \(temp)" : "\(sensorGroup(group)) 同类最高传感器当前温度：\(temp)"
+    }
+    func sensorBatteryCycles(_ cycles: Int, maxMah: Int, designMah: Int) -> String {
+        en ? "\(cycles) cycles · \(maxMah) / \(designMah) mAh"
+           : "\(cycles) 次循环 · \(maxMah) / \(designMah) mAh"
+    }
 
     func systemPowerTileCompactDrain(_ summary: SystemPowerSummary, watts: Double) -> String {
         let equiv = summary.equivalentDrainPercentPerHour.map { String(format: "%.1f", $0) }

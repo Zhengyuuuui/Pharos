@@ -9,7 +9,206 @@ func testSMCCodec() {
     expectEq(SMCCodec.float(SMCCodec.bytes(6800)), 6800, "float round-trip")
     expectEq(SMCCodec.ioft([0x00, 0x80, 0x2D, 0x00, 0, 0, 0, 0]), 45.5, "ioft 16.16")
     expectEq(SMCCodec.fpe2([0x1A, 0x90]), 1700.0, "fpe2 14.2 fixed point (1700 RPM)")
+    expectEq(SMCCodec.sp78([0x2D, 0x80]), 45.5, "sp78 signed 7.8 positive (45.5°C)")
+    expectEq(SMCCodec.sp78([0xFD, 0x00]), -3.0, "sp78 signed 7.8 negative (-3.0°C)")
+    expectEq(SMCCodec.float(SMCClient.Value(type: "sp78", bytes: [0x44, 0x40])), 68.25, "SMCCodec.float dispatches sp78")
+    expectEq(SMCCodec.float(SMCClient.Value(type: "sp4b", bytes: [0x20, 0x00])), 4.0, "SMCCodec.float dispatches sp4b")
+    expectEq(SMCCodec.float(SMCClient.Value(type: "fp88", bytes: [0x14, 0x80])), 20.5, "SMCCodec.float dispatches fp88")
+    expectEq(SMCCodec.float(SMCClient.Value(type: "ui8 ", bytes: [2])), 2.0, "SMCCodec.float dispatches ui8")
+    expectEq(SMCCodec.float(SMCClient.Value(type: "ui16", bytes: [0x00, 0x03])), 3.0, "SMCCodec.float dispatches ui16")
+    expectEq(SMCCodec.encode(1700, type: "fpe2", size: 2), [0x1A, 0x90], "encode fpe2 target RPM")
+    expectEq(SMCCodec.encode(2317, type: "flt ", size: 4), [0x00, 0xD0, 0x10, 0x45], "encode flt target RPM")
     expectEq(SMCCodec.float([1, 2, 3]), nil, "wrong size → nil")
+}
+
+private struct MockIntelSMC: SMCReaderProtocol {
+    let values: [String: SMCClient.Value]
+    let enumeratedKeys: [String]?
+
+    func read(_ key: String) -> SMCClient.Value? { values[key] }
+    func exists(_ key: String) -> Bool { values[key] != nil }
+    func keyCount() -> Int { enumeratedKeys?.count ?? 0 }
+    func key(at index: Int) -> String? {
+        guard let enumeratedKeys, index >= 0, index < enumeratedKeys.count else { return nil }
+        return enumeratedKeys[index]
+    }
+    func readFloat(_ key: String) -> Float? { values[key].flatMap(SMCCodec.float) }
+    func readUInt8(_ key: String) -> UInt8? { values[key]?.bytes.first }
+    func readInt(_ key: String) -> Int? { values[key].flatMap(SMCCodec.int) }
+}
+
+func testIntelSMCFallbacks() {
+    // Classic Intel sensor prefixes
+    expectEq(SensorGroup.group(for: "TM0P"), .memory, "Intel memory proximity TM0P")
+    expectEq(SensorGroup.group(for: "TPCD"), .power, "Intel power TPCD")
+    expectEq(SensorGroup.group(for: "TP0P"), .power, "Intel VRM power TP0P")
+    expectEq(SensorGroup.group(for: "TH1P"), .ssd, "Intel SSD bay TH1P")
+    expectEq(SensorGroup.group(for: "Ts0P"), .ambient, "Intel palm rest Ts0P")
+
+    // 1. Classic Intel Mac: FNum + fpe2 fans + FS! bitmask + sp78 temps + PDTR watts
+    let intelMac = MockIntelSMC(
+        values: [
+            "FNum": SMCClient.Value(type: "ui8 ", bytes: [2]),
+            "FS! ": SMCClient.Value(type: "ui16", bytes: [0x00, 0x02]), // fan 0 system, fan 1 manual
+            "F0Ac": SMCClient.Value(type: "fpe2", bytes: [0x1F, 0x40]), // 2000 RPM
+            "F0Tg": SMCClient.Value(type: "fpe2", bytes: [0x1F, 0x40]),
+            "F0Mn": SMCClient.Value(type: "fpe2", bytes: [0x14, 0x50]), // 1300 RPM
+            "F0Mx": SMCClient.Value(type: "fpe2", bytes: [0x5D, 0xC0]), // 6000 RPM
+            "F1Ac": SMCClient.Value(type: "fpe2", bytes: [0x2E, 0xE0]), // 3000 RPM
+            "F1Tg": SMCClient.Value(type: "fpe2", bytes: [0x2E, 0xE0]),
+            "F1Mn": SMCClient.Value(type: "fpe2", bytes: [0x13, 0x88]), // 1250 RPM
+            "F1Mx": SMCClient.Value(type: "fpe2", bytes: [0x55, 0xF0]), // 5500 RPM
+            "TC0P": SMCClient.Value(type: "sp78", bytes: [0x46, 0x80]), // 70.5°C
+            "TG0D": SMCClient.Value(type: "sp78", bytes: [0x3E, 0x00]), // 62.0°C
+            "TM0P": SMCClient.Value(type: "sp78", bytes: [0x31, 0x00]), // 49.0°C
+            "TH0P": SMCClient.Value(type: "sp78", bytes: [0x29, 0x00]), // 41.0°C
+            "TB0T": SMCClient.Value(type: "sp78", bytes: [0x21, 0x80]), // 33.5°C
+            "TPCD": SMCClient.Value(type: "sp78", bytes: [0x34, 0x00]), // 52.0°C
+            "TA0P": SMCClient.Value(type: "sp78", bytes: [0x1E, 0x00]), // 30.0°C
+            "PDTR": SMCClient.Value(type: "sp78", bytes: [0x23, 0x80]), // 35.5 W
+        ],
+        enumeratedKeys: ["TC0P", "TG0D", "TM0P", "TH0P", "TB0T", "TPCD", "TA0P"]
+    )
+    let intelSnap = Thermals.readSnapshot(from: intelMac)
+    expect(intelSnap != nil, "classic Intel Mac produces snapshot")
+    expectEq(intelSnap?.fans.count, 2, "2 Intel fans parsed")
+    expectEq(intelSnap?.fans.first?.actualRPM, 2000, "fan 0 fpe2 RPM parsed")
+    expectEq(intelSnap?.fans.first?.mode, .system, "FS! bit 0 clear -> .system")
+    expectEq(intelSnap?.fans.last?.mode, .manual, "FS! bit 1 set -> .manual")
+    expectEq(intelSnap?.groups[.cpu], 70.5, "Intel sp78 CPU temperature parsed")
+    expectEq(intelSnap?.groups[.gpu], 62.0, "Intel sp78 GPU temperature parsed")
+    expectEq(intelSnap?.groups[.memory], 49.0, "Intel sp78 Memory temperature parsed")
+    expectEq(intelSnap?.groups[.ssd], 41.0, "Intel sp78 SSD temperature parsed")
+    expectEq(intelSnap?.groups[.battery], 33.5, "Intel sp78 Battery temperature parsed")
+    expectEq(intelSnap?.groups[.power], 52.0, "Intel sp78 Power temperature parsed")
+    expectEq(intelSnap?.groups[.ambient], 30.0, "Intel sp78 Ambient temperature parsed")
+    expectEq(intelSnap?.systemPowerWatts, 35.5, "Intel PDTR power watts parsed")
+
+    // 2. Fanless Intel Mac / missing FNum + blocked #KEY enumeration still reads fallback sensors
+    let fanlessNoKeyEnum = MockIntelSMC(
+        values: [
+            "TC0P": SMCClient.Value(type: "sp78", bytes: [0x40, 0x00]), // 64.0°C
+            "TB0T": SMCClient.Value(type: "sp78", bytes: [0x20, 0x00]), // 32.0°C
+        ],
+        enumeratedKeys: nil
+    )
+    let fanlessSnap = Thermals.readSnapshot(from: fanlessNoKeyEnum)
+    expect(fanlessSnap != nil, "fanless Intel Mac without FNum still returns temperatures")
+    expectEq(fanlessSnap?.fans.count, 0, "fanless Mac has 0 fans")
+    expectEq(fanlessSnap?.groups[.cpu], 64.0, "fallback key probing reads sp78 CPU temp")
+    expectEq(fanlessSnap?.groups[.battery], 32.0, "fallback key probing reads sp78 Battery temp")
+
+    // 3. Empty SMC still returns nil cleanly
+    let emptySMC = MockIntelSMC(values: [:], enumeratedKeys: nil)
+    expect(Thermals.readSnapshot(from: emptySMC) == nil, "empty SMC returns nil")
+
+    // 4. Intel Mac mini integrated GPU (TCGC / TCGc / TC0G) routes to .gpu instead of .cpu
+    expectEq(SensorGroup.group(for: "TCGC"), .gpu, "TCGC routes to .gpu")
+    expectEq(SensorGroup.group(for: "TCGc"), .gpu, "TCGc routes to .gpu")
+    expectEq(SensorGroup.group(for: "TC0G"), .gpu, "TC0G routes to .gpu")
+    expectEq(SensorGroup.group(for: "TC0C"), .cpu, "TC0C remains .cpu")
+    let macMiniSMC = MockIntelSMC(
+        values: [
+            "FNum": SMCClient.Value(type: "ui8 ", bytes: [1]),
+            "F0Ac": SMCClient.Value(type: "fpe2", bytes: [0x1A, 0x90]),
+            "TC0C": SMCClient.Value(type: "sp78", bytes: [0x45, 0x00]), // 69.0°C CPU
+            "TCGC": SMCClient.Value(type: "sp78", bytes: [0x3D, 0x80]), // 61.5°C iGPU
+        ],
+        enumeratedKeys: nil
+    )
+    let macMiniSnap = Thermals.readSnapshot(from: macMiniSMC)
+    expectEq(macMiniSnap?.groups[.cpu], 69.0, "Mac mini CPU core temp")
+    expectEq(macMiniSnap?.groups[.gpu], 61.5, "Mac mini iGPU TCGC routed to GPU tile")
+    expectEq(macMiniSnap?.gpuTelemetry?.source, .smc, "TCGC counted as SMC GPU source")
+
+    // 5. Hackintosh AMD dGPU fallback via IOAccelerator when SMC lacks TG* keys
+    let hackintoshSMC = MockIntelSMC(
+        values: [
+            "FNum": SMCClient.Value(type: "ui8 ", bytes: [1]),
+            "F0Ac": SMCClient.Value(type: "fpe2", bytes: [0x17, 0x70]),
+            "TC0P": SMCClient.Value(type: "sp78", bytes: [0x38, 0x00]), // 56.0°C
+        ],
+        enumeratedKeys: ["TC0P"]
+    )
+    let accelGPU = GPUTelemetry(
+        source: .ioAccelerator,
+        temperatureCelsius: 59.4,
+        coreClockMHz: 1820,
+        memoryClockMHz: 1000,
+        utilizationPercent: 34
+    )
+    let hackSnap = Thermals.readSnapshot(from: hackintoshSMC, ioAcceleratorTelemetry: accelGPU)
+    expectEq(hackSnap?.groups[.gpu], 59.4, "Hackintosh IOAccelerator GPU temp populates .gpu")
+    expectEq(hackSnap?.gpuTelemetry?.source, .ioAccelerator, "GPU telemetry source reflects ioAccelerator")
+    expectEq(hackSnap?.gpuTelemetry?.coreClockMHz, 1820, "GPU core clock retained")
+
+    // 6. Multi-GPU + DIMM Memory + cleanCPUBrand parsing for detail popovers
+    expectEq(
+        ThermalHardwareProfile.cleanCPUBrand("Intel(R) Core(TM) i7-8700B CPU @ 3.20GHz"),
+        "Intel Core i7-8700B @ 3.20GHz",
+        "cleanCPUBrand normalizes Intel brand string"
+    )
+    let intelProfilerJSON = Data("""
+    {
+      "SPHardwareDataType": [
+        {
+          "machine_name": "Mac mini",
+          "machine_model": "Macmini8,1",
+          "cpu_type": "6-Core Intel Core i7",
+          "number_processors": "6"
+        }
+      ],
+      "SPDisplaysDataType": [
+        {
+          "sppci_model": "Intel UHD Graphics 630",
+          "spdisplays_vram_shared": "1536 MB",
+          "spdisplays_mtlgpufamilysupport": "spdisplays_metal3",
+          "spdisplays_vendor": "sppci_vendor_Intel",
+          "sppci_bus": "spdisplays_builtin"
+        },
+        {
+          "sppci_model": "AMD Radeon RX 6800 XT",
+          "spdisplays_vram": "16 GB",
+          "spdisplays_mtlgpufamilysupport": "spdisplays_metal3",
+          "spdisplays_vendor": "sppci_vendor_AMD",
+          "sppci_bus": "spdisplays_pcie"
+        }
+      ],
+      "SPMemoryDataType": [
+        {
+          "_items": [
+            { "dimm_size": "16 GB", "dimm_type": "DDR4", "dimm_speed": "2667 MHz", "dimm_manufacturer": "Micron" },
+            { "dimm_size": "16 GB", "dimm_type": "DDR4", "dimm_speed": "2667 MHz", "dimm_manufacturer": "Micron" }
+          ]
+        }
+      ]
+    }
+    """.utf8)
+    let parsedIntel = MacStatusReader.parseSystemProfiler(jsonData: intelProfilerJSON)
+    expectEq(parsedIntel?.gpus.count, 2, "parses both iGPU and Hackintosh/eGPU dGPU")
+    expectEq(parsedIntel?.gpus.last?.vram, "16 GB", "parses dGPU VRAM")
+    expectEq(parsedIntel?.memoryDetail?.dimmType, "DDR4", "parses Intel/Hackintosh DIMM type")
+    expectEq(parsedIntel?.memoryDetail?.speed, "2667 MHz", "parses Intel/Hackintosh DIMM speed")
+    expectEq(parsedIntel?.memoryDetail?.slotSummary, "2/2 (16 GB + 16 GB)", "parses populated DIMM slots")
+
+    let builtProfile = ThermalHardwareProfile.buildProfile(
+        fast: ThermalHardwareProfile(
+            machineName: "Mac",
+            machineModel: "Macmini8,1",
+            chipName: "Intel Core i7-8700B @ 3.20GHz",
+            architecture: "x86_64",
+            smcEnvironment: .virtualSMC,
+            cpuTotalCores: 6,
+            cpuLogicalCores: 12,
+            osVersion: "15.2.0",
+            osBuild: "24C101"
+        ),
+        profiler: parsedIntel,
+        smart: nil
+    )
+    expectEq(builtProfile.chipName, "Intel Core i7-8700B @ 3.20GHz", "prefers full x86_64 CPU model")
+    expectEq(builtProfile.isHackintosh, true, "VirtualSMC flagged as Hackintosh")
+    expectEq(builtProfile.gpus.count, 2, "multi-GPU carried into ThermalHardwareProfile")
 }
 
 func testThermalGrouping() {
